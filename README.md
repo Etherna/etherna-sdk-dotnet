@@ -416,6 +416,13 @@ if (await localFile.ExistsAsync(allowedUriKinds: UUriKind.Local))
     Console.WriteLine($"{await localFile.TryGetFileNameAsync(UUriKind.Local)}: {size} bytes");
 }
 
+// Combine uris: a relative one is appended to the directory of the previous ones, an absolute one replaces them.
+// An url is a directory only with a trailing '/', as a client can't tell a file from a directory.
+var playlistUri = BasicUUri.Combine(
+    new BasicUUri("https://example.com/videos/"),
+    new BasicUUri("hls/master.m3u8"));
+Console.WriteLine(playlistUri.OriginalUri);      // https://example.com/videos/hls/master.m3u8
+
 // Get any file as a local one: a file that is already local is returned as it is.
 var downloadedFile = await uFileProvider.ToLocalUFileAsync(swarmFile);
 ```

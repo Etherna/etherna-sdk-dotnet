@@ -24,6 +24,16 @@ namespace Etherna.Sdk.Tools.UniversalFiles
     public class BasicUUriTest
     {
         // // Classes.
+        public class CombineTestElement(
+            BasicUUri[] uris,
+            BasicUUri? expectedResult = null,
+            Type? expectedExceptionType = null)
+        {
+            public BasicUUri[] Uris { get; } = uris;
+            public BasicUUri? ExpectedResult { get; } = expectedResult;
+            public Type? ExpectedExceptionType { get; } = expectedExceptionType;
+        }
+
         public class GetUriKindTestElement(
             string uri,
             UUriKind expectedUriKind)
@@ -55,6 +65,64 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         }
         
         // Data.
+        public static IEnumerable<object[]> CombineTests
+        {
+            get
+            {
+                var tests = new List<CombineTestElement>
+                {
+                    //relative to relative, combined as paths without assuming a domain
+                    new([new BasicUUri("dir"), new BasicUUri("file.txt")],
+                        new BasicUUri("dir/file.txt", UUriKind.Relative)),
+
+                    new([new BasicUUri("dir/"), new BasicUUri("file.txt")],
+                        new BasicUUri("dir/file.txt", UUriKind.Relative)),
+
+                    //relative restricted to local, to relative
+                    new([new BasicUUri("dir", UUriKind.Local), new BasicUUri("file.txt")],
+                        new BasicUUri("dir/file.txt", UUriKind.LocalRelative)),
+
+                    //relative restricted to online, to relative, a directory only with a trailing slash
+                    new([new BasicUUri("dir", UUriKind.Online), new BasicUUri("file.txt")],
+                        new BasicUUri("file.txt", UUriKind.OnlineRelative)),
+
+                    //local absolute to relative, a local uri is always a directory
+                    new([new BasicUUri("/data", UUriKind.Local), new BasicUUri("dir"), new BasicUUri("file.txt")],
+                        new BasicUUri("/data/dir/file.txt", UUriKind.LocalAbsolute)),
+
+                    //online absolute to relative, a directory only with a trailing slash
+                    new([new BasicUUri("https://example.com/dir"), new BasicUUri("file.txt")],
+                        new BasicUUri("https://example.com/file.txt", UUriKind.OnlineAbsolute)),
+
+                    new([new BasicUUri("https://example.com"), new BasicUUri("file.txt")],
+                        new BasicUUri("https://example.com/file.txt", UUriKind.OnlineAbsolute)),
+
+                    new([new BasicUUri("https://example.com/dir/"), new BasicUUri("file.txt")],
+                        new BasicUUri("https://example.com/dir/file.txt", UUriKind.OnlineAbsolute)),
+
+                    //online absolute to rooted relative, that can't be local after an online uri
+                    new([new BasicUUri("https://example.com/dir/"), new BasicUUri("/other/file.txt")],
+                        new BasicUUri("https://example.com/other/file.txt", UUriKind.OnlineAbsolute)),
+
+                    //the last absolute uri is kept, as it is
+                    new([new BasicUUri("dir"), new BasicUUri("https://example.com/a"), new BasicUUri("https://example.org/b/"), new BasicUUri("file.txt")],
+                        new BasicUUri("https://example.org/b/file.txt", UUriKind.OnlineAbsolute)),
+
+                    new([new BasicUUri("/data", UUriKind.Local), new BasicUUri("/other", UUriKind.Local), new BasicUUri("file.txt")],
+                        new BasicUUri("/other/file.txt", UUriKind.LocalAbsolute)),
+
+                    //an uri of the other domain, absolute or relative
+                    new([new BasicUUri("https://example.com/dir"), new BasicUUri("/data", UUriKind.LocalAbsolute)],
+                        expectedExceptionType: typeof(InvalidOperationException)),
+
+                    new([new BasicUUri("https://example.com/dir"), new BasicUUri("file.txt", UUriKind.LocalRelative)],
+                        expectedExceptionType: typeof(InvalidOperationException)),
+                };
+
+                return tests.Select(t => new object[] { t });
+            }
+        }
+
         public static IEnumerable<object[]> GetUriKindTests
         {
             get
@@ -163,6 +231,18 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
                     new(new BasicUUri("https://example.com/parent/test", UUriKind.OnlineAbsolute),
                         new BasicUUri("https://example.com/parent/", UUriKind.OnlineAbsolute)),
+
+                    //online with parent, and a query
+                    new(new BasicUUri("https://example.com/parent/test?query=value", UUriKind.OnlineAbsolute),
+                        new BasicUUri("https://example.com/parent/", UUriKind.OnlineAbsolute)),
+
+                    //online with parent, and escaped characters
+                    new(new BasicUUri("https://example.com/my%20parent/my%20test", UUriKind.OnlineAbsolute),
+                        new BasicUUri("https://example.com/my%20parent/", UUriKind.OnlineAbsolute)),
+
+                    //online with parent, and characters to escape, as an absolute uri has them
+                    new(new BasicUUri("https://example.com/my parent/my test", UUriKind.OnlineAbsolute),
+                        new BasicUUri("https://example.com/my%20parent/", UUriKind.OnlineAbsolute)),
                 };
 
                 return tests.Select(t => new object[] { t });
@@ -247,6 +327,13 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                         UUriKind.OnlineRelative,
                         new BasicUUri("https://example.com/dir/my/test", UUriKind.OnlineAbsolute)),
 
+                    //not rooted online relative, with online base without trailing slash: it is a file, whose last
+                    //segment the uri replaces
+                    new("my/test",
+                        "https://example.com/dir",
+                        UUriKind.OnlineRelative,
+                        new BasicUUri("https://example.com/my/test", UUriKind.OnlineAbsolute)),
+
                     //local relative (or online relative) with local restriction
                     new("test",
                         null,
@@ -314,6 +401,22 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         }
 
         // Tests.
+        [Theory, MemberData(nameof(CombineTests))]
+        public void Combine(CombineTestElement test)
+        {
+            if (test.ExpectedExceptionType is null)
+            {
+                var result = BasicUUri.Combine(test.Uris);
+
+                Assert.Equal(test.ExpectedResult, result);
+            }
+            else
+            {
+                Assert.Throws(test.ExpectedExceptionType,
+                    () => BasicUUri.Combine(test.Uris));
+            }
+        }
+
         [Theory]
         [InlineData("relativeUri", UUriKind.All, "relativeUri", UUriKind.Relative, null)]
         [InlineData("relativeUri", UUriKind.Local, "relativeUri", UUriKind.LocalRelative, null)]

@@ -20,7 +20,6 @@ using Etherna.SwarmSdk.Stores;
 using M3U8Parser;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -44,30 +43,20 @@ namespace Etherna.Sdk.Tools.Video.Services
             ArgumentNullException.ThrowIfNull(masterPlaylist);
 
             // Get master playlist directory.
-            var masterFileDirectory = Path.GetDirectoryName(masterFile.UUri.OriginalUri);
-            if (masterFileDirectory is null)
-                throw new InvalidOperationException($"Can't get parent directory of {masterFile.UUri.OriginalUri}");
-                        
+            var masterFileDirectory = GetPlaylistDirectory(masterFile.UUri);
+
             // Build video variants from streams on master playlist.
             List<HlsVideoVariant> variants = [];
             foreach (var streamInfo in masterPlaylist.Streams)
             {
-                // Read stream info.
-                var streamAbsoluteUri = Path.Combine(masterFileDirectory, streamInfo.Uri);
-                UUri streamUUri = masterFile.UUri switch
-                {
-                    BasicUUri _ => new BasicUUri(streamAbsoluteUri, UUriKind.LocalAbsolute),
-                    SwarmUUri _ => new SwarmUUri(streamAbsoluteUri, UUriKind.OnlineAbsolute),
-                    _ => throw new InvalidOperationException()
-                };
-
                 // Build stream playlist file.
                 var streamPlaylistFile = await FileBase.BuildFromUFileAsync(
-                    uFileProvider.BuildNewUFile(streamUUri)).ConfigureAwait(false);
+                    uFileProvider.BuildNewUFile(CombinePlaylistUri(masterFileDirectory, streamInfo.Uri)))
+                    .ConfigureAwait(false);
                 SwarmAddress? streamSwarmAddress = null;
                 if (masterSwarmAddress is not null)
                 {
-                    streamSwarmAddress = SwarmAddress.FromString(masterFileDirectory.TrimEnd(SwarmAddress.Separator) + SwarmAddress.Separator + streamInfo.Uri);
+                    streamSwarmAddress = CombinePlaylistAddress(masterSwarmAddress.Value, streamInfo.Uri);
                     streamPlaylistFile.SwarmReference = await SwarmAddressResolver.ResolveReferenceAsync(
                         streamSwarmAddress.Value,
                         chunkStore).ConfigureAwait(false);
@@ -86,7 +75,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                         
             return new HlsVideoEncoding(
                 duration,
-                masterFileDirectory,
+                masterFileDirectory.OriginalUri,
                 masterFile,
                 variants.ToArray());
         }
@@ -101,10 +90,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             ArgumentNullException.ThrowIfNull(streamPlaylistFile);
 
             // Get stream playlist directory.
-            var streamPlaylistDirectory = Path.GetDirectoryName(streamPlaylistFile.UUri.OriginalUri);
-            if (streamPlaylistDirectory is null)
-                throw new InvalidOperationException(
-                    $"Can't get parent directory of {streamPlaylistFile.UUri.OriginalUri}");
+            var streamPlaylistDirectory = GetPlaylistDirectory(streamPlaylistFile.UUri);
 
             // Parse segments.
             var streamPlaylist =
@@ -112,22 +98,13 @@ namespace Etherna.Sdk.Tools.Video.Services
             List<FileBase> segmentFiles = [];
             foreach (var segment in streamPlaylist.MediaSegments.First().Segments)
             {
-                // Read segments info.
-                var segmentAbsoluteUri = Path.Combine(streamPlaylistDirectory, segment.Uri);
-                UUri segmentUUri = streamPlaylistFile.UUri switch
-                {
-                    BasicUUri _ => new BasicUUri(segmentAbsoluteUri, UUriKind.LocalAbsolute),
-                    SwarmUUri _ => new SwarmUUri(segmentAbsoluteUri, UUriKind.OnlineAbsolute),
-                    _ => throw new InvalidOperationException()
-                };
-
                 // Build segment file.
-                var segmentFile = await FileBase.BuildFromUFileAsync(uFileProvider.BuildNewUFile(segmentUUri))
+                var segmentFile = await FileBase.BuildFromUFileAsync(
+                    uFileProvider.BuildNewUFile(CombinePlaylistUri(streamPlaylistDirectory, segment.Uri)))
                     .ConfigureAwait(false);
                 if (streamPlaylistSwarmAddress is not null)
                 {
-                    var segmentSwarmAddress = SwarmAddress.FromString(
-                        streamPlaylistDirectory.TrimEnd(SwarmAddress.Separator) + SwarmAddress.Separator + segment.Uri);
+                    var segmentSwarmAddress = CombinePlaylistAddress(streamPlaylistSwarmAddress.Value, segment.Uri);
                     segmentFile.SwarmReference = await SwarmAddressResolver.ResolveReferenceAsync(
                             segmentSwarmAddress,
                             chunkStore).ConfigureAwait(false);
@@ -157,5 +134,32 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             return isMasterPlaylist ? MasterPlaylist.LoadFromText(hlsPlaylistText) : null;
         }
+
+        // Helpers.
+        // The uris in a playlist are relative to the playlist (RFC 8216, 4.1): a relative one is appended to the
+        // directory of the playlist, an absolute one is kept.
+        private static SwarmAddress CombinePlaylistAddress(SwarmAddress playlistAddress, string uri) =>
+            SwarmUri.Combine(GetPlaylistDirectory(playlistAddress), uri).ToSwarmAddress();
+
+        private static UUri CombinePlaylistUri(UUri playlistDirectory, string uri) => playlistDirectory switch
+        {
+            BasicUUri basicDirectory => BasicUUri.Combine(basicDirectory, new BasicUUri(uri)),
+            SwarmUUri swarmDirectory => SwarmUUri.Combine(swarmDirectory, new SwarmUUri(uri)),
+            _ => throw new InvalidOperationException()
+        };
+
+        private static SwarmAddress GetPlaylistDirectory(SwarmAddress playlistAddress) =>
+            new(playlistAddress.Reference,
+                playlistAddress.Path[..(playlistAddress.Path.LastIndexOf(SwarmAddress.Separator) + 1)]);
+
+        private static UUri GetPlaylistDirectory(UUri playlistUri) => playlistUri switch
+        {
+            BasicUUri => playlistUri.TryGetParentDirectoryAsAbsoluteUri() ??
+                throw new InvalidOperationException($"Can't get parent directory of {playlistUri.OriginalUri}"),
+            SwarmUUri => new SwarmUUri(
+                GetPlaylistDirectory(SwarmAddress.FromString(playlistUri.ToAbsoluteUri().OriginalUri)),
+                UUriKind.OnlineAbsolute),
+            _ => throw new InvalidOperationException()
+        };
     }
 }
