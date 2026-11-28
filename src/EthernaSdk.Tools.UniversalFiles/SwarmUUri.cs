@@ -15,6 +15,7 @@
 using Etherna.SwarmSdk.Models;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 
 namespace Etherna.Sdk.Tools.UniversalFiles
 {
@@ -24,6 +25,36 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         : UUri(uri.ToString(), GetUriKind(uri.ToString()) & allowedUriKinds)
     {
         // Public static methods.
+        /// <summary>
+        /// Combine Swarm uris as a base and the uris relative to it: a relative uri is appended to the directory of
+        /// the combination, an absolute one replaces it, so the last absolute uri is kept, and a rooted path keeps the
+        /// reference. As an online uri, a Swarm one is a directory only with a trailing '/': without it it is a file,
+        /// whose last segment a relative uri replaces.
+        /// </summary>
+        /// <param name="uris">The uris to combine, from the first one</param>
+        /// <returns>The combined uri</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The list of uris is empty</exception>
+        public static SwarmUUri Combine(params SwarmUUri[] uris)
+        {
+            ArgumentNullException.ThrowIfNull(uris);
+            if (uris.Length == 0)
+                throw new ArgumentOutOfRangeException(nameof(uris), "Empty uri list");
+
+            var combined = uris[0];
+            foreach (var uri in uris.Skip(1))
+            {
+                var directory = combined.OriginalUri[..(combined.OriginalUri.LastIndexOf(SwarmAddress.Separator) + 1)];
+                combined = uri.UriKind == UUriKind.OnlineAbsolute ?
+                    uri :
+                    new SwarmUUri(
+                        directory.Length == 0 ? //a relative file, without a directory
+                            new SwarmUri(uri.OriginalUri, System.UriKind.Relative) :
+                            SwarmUri.Combine(directory, uri.OriginalUri));
+            }
+
+            return combined;
+        }
+
         [SuppressMessage("Design", "CA1054:URI-like parameters should not be strings")]
         public static UUriKind GetUriKind(string uri)
         {
@@ -61,8 +92,12 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                         throw new InvalidOperationException(
                             "If uri kind is relative, base directory must be absolute");
                     
+                    //the base directory is a directory only with a trailing '/', otherwise its last segment is replaced
+                    var baseAddress = new SwarmAddress(baseDirectory);
                     var swarmUri = new SwarmUri(originalUri, System.UriKind.Relative);
-                    var swarmAddress = swarmUri.ToSwarmAddress(baseDirectory);
+                    var swarmAddress = swarmUri.ToSwarmAddress(new SwarmAddress(
+                        baseAddress.Reference,
+                        baseAddress.Path[..(baseAddress.Path.LastIndexOf(SwarmAddress.Separator) + 1)]));
             
                     return new SwarmUUri(swarmAddress.ToString(), UUriKind.OnlineAbsolute);
 

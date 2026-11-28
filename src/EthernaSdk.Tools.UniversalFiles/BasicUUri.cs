@@ -27,6 +27,59 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         : UUri(uri, GetUriKind(uri) & allowedUriKinds)
     {
         // Public static methods.
+        /// <summary>
+        /// Combine uris as a base and the uris relative to it: a relative uri is appended to the combination, an
+        /// absolute one replaces it, so the last absolute uri is kept. The uris must have a domain in common, local or
+        /// online. When they can only be online they are combined as online uris: as with the base directory of
+        /// <see cref="UUri.ToAbsoluteUri"/>, a uri is a directory only with a trailing '/', otherwise it is a file
+        /// whose last segment a relative uri replaces, and a rooted path keeps the host. Otherwise they are combined
+        /// as paths, without assuming a domain.
+        /// </summary>
+        /// <param name="uris">The uris to combine, from the first one</param>
+        /// <returns>The combined uri, with the kinds of the domains both uris can be in</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The list of uris is empty</exception>
+        /// <exception cref="InvalidOperationException">A uri is local and the previous ones online, or the other way
+        /// round</exception>
+        public static BasicUUri Combine(params BasicUUri[] uris)
+        {
+            ArgumentNullException.ThrowIfNull(uris);
+            if (uris.Length == 0)
+                throw new ArgumentOutOfRangeException(nameof(uris), "Empty uri list");
+
+            var combined = uris[0];
+            foreach (var uri in uris.Skip(1))
+            {
+                // The uris must have a domain in common, local or online.
+                var domains = GetDomains(combined.UriKind) & GetDomains(uri.UriKind);
+                if (domains == UUriKind.None)
+                    throw new InvalidOperationException(
+                        $"Can't combine {uri.OriginalUri} with {combined.OriginalUri}: one is local and the other online");
+
+                // Combine them.
+                if ((uri.UriKind & UUriKind.Relative) == 0) //a uri that can only be absolute replaces the combination
+                    combined = uri;
+                else if (domains == UUriKind.Online) //as online uris
+                {
+                    var onlineKind = combined.UriKind & UUriKind.Online;
+                    combined = new BasicUUri(
+                        uri.OriginalUri.StartsWith('/') ?
+                            (onlineKind == UUriKind.OnlineAbsolute ?
+                                new Uri(combined.OriginalUri, System.UriKind.Absolute).GetLeftPart(UriPartial.Authority) :
+                                "") + uri.OriginalUri :
+                            GetOnlineDirectory(combined.OriginalUri, onlineKind) + uri.OriginalUri,
+                        onlineKind);
+                }
+                else //as paths, without assuming a domain: a rooted path replaces the combination
+                    combined = new BasicUUri(
+                        (uri.UriKind & UUriKind.LocalAbsolute) != 0 ?
+                            uri.OriginalUri :
+                            combined.OriginalUri.TrimEnd('/', Path.DirectorySeparatorChar) + '/' + uri.OriginalUri,
+                        domains);
+            }
+
+            return combined;
+        }
+
         public static UUriKind GetUriKind(string uri)
         {
             ArgumentNullException.ThrowIfNull(uri);
@@ -71,9 +124,13 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                         new BasicUUri(dirName, UUriKind.LocalAbsolute);
 
                 case UUriKind.OnlineAbsolute:
-                    var segments = new Uri(absoluteUri.OriginalUri, System.UriKind.Absolute).Segments;
+                    //built from the parsed uri: the original one can have a query, or characters the segments escape
+                    var onlineUri = new Uri(absoluteUri.OriginalUri, System.UriKind.Absolute);
+                    var segments = onlineUri.Segments;
                     return segments.Length == 1 ? null : //if it's already root, return null
-                        new BasicUUri(absoluteUri.OriginalUri[..^segments.Last().Length], UUriKind.OnlineAbsolute);
+                        new BasicUUri(
+                            onlineUri.GetLeftPart(UriPartial.Authority) + string.Concat(segments[..^1]),
+                            UUriKind.OnlineAbsolute);
 
                 default: throw new InvalidOperationException("Invalid absolute uri kind. It should be well defined and absolute");
             }
@@ -123,6 +180,26 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
                 _ => throw new InvalidOperationException("Can't find a valid uri kind")
             };
+        }
+
+        // Helpers.
+        /// <summary>
+        /// The domains, local and online, a uri of the given kinds can be in
+        /// </summary>
+        private static UUriKind GetDomains(UUriKind uriKind) =>
+            ((uriKind & UUriKind.Local) != 0 ? UUriKind.Local : UUriKind.None) |
+            ((uriKind & UUriKind.Online) != 0 ? UUriKind.Online : UUriKind.None);
+
+        /// <summary>
+        /// The directory of an online uri: the uri itself with a trailing '/', its parent otherwise, since a client
+        /// can't tell a file from a directory (RFC 3986)
+        /// </summary>
+        private static string GetOnlineDirectory(string uri, UUriKind uriKind)
+        {
+            var path = uriKind == UUriKind.OnlineAbsolute ?
+                new Uri(uri, System.UriKind.Absolute).GetLeftPart(UriPartial.Path) :
+                uri;
+            return path[..(path.LastIndexOf('/') + 1)];
         }
     }
 }
