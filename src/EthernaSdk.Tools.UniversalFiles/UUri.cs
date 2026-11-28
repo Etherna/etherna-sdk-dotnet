@@ -23,13 +23,11 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         // Constructor.
         protected UUri(
             string uri,
-            UUriKind uriKind,
-            string? defaultBaseDirectory = null)
+            UUriKind uriKind)
         {
             if (string.IsNullOrWhiteSpace(uri))
                 throw new ArgumentException("Uri cannot be null or white spaces", nameof(uri));
 
-            DefaultBaseDirectory = defaultBaseDirectory;
             OriginalUri = uri;
             UriKind = uriKind;
 
@@ -39,8 +37,6 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         }
 
         // Properties.
-        public string? DefaultBaseDirectory { get; }
-        
         [SuppressMessage("Design", "CA1056:URI-like properties should not be strings")]
         public string OriginalUri { get; }
         public UUriKind UriKind { get; }
@@ -51,13 +47,11 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             if (ReferenceEquals(this, obj)) return true;
             if (obj is not UUri uuriObj) return false;
             return GetType() == uuriObj.GetType() &&
-                   DefaultBaseDirectory == uuriObj.DefaultBaseDirectory &&
                    OriginalUri == uuriObj.OriginalUri &&
                    UriKind == uuriObj.UriKind;
         }
 
         public override int GetHashCode() =>
-            (DefaultBaseDirectory?.GetHashCode(StringComparison.InvariantCulture) ?? 0) ^
             OriginalUri.GetHashCode(StringComparison.InvariantCulture) ^
             UriKind.GetHashCode();
 
@@ -75,7 +69,6 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             var actualAllowedUriKinds = UriKind & allowedUriKinds;
 
             // Check with base directory.
-            baseDirectory ??= DefaultBaseDirectory;
             if ((actualAllowedUriKinds & UUriKind.Relative) != 0 &&
                 baseDirectory is not null)
             {

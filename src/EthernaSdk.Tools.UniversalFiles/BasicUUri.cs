@@ -23,9 +23,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
     [SuppressMessage("Design", "CA1054:URI-like parameters should not be strings")]
     public class BasicUUri(
         string uri,
-        UUriKind allowedUriKinds = UUriKind.All,
-        string? defaultBaseDirectory = null)
-        : UUri(uri, GetUriKind(uri) & allowedUriKinds, defaultBaseDirectory)
+        UUriKind allowedUriKinds = UUriKind.All)
+        : UUri(uri, GetUriKind(uri) & allowedUriKinds)
     {
         // Public static methods.
         public static UUriKind GetUriKind(string uri)

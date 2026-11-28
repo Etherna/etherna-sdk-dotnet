@@ -52,8 +52,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 UuriKind = uuriKind;
                 uuriMock = new Mock<UUri>(
                     uri,
-                    UUriToUUriKind(uri),
-                    null!);
+                    UUriToUUriKind(uri));
                 
                 // Setup uuri mock.
                 uuriMock.Setup(u => u.GetUriKindHelper(It.IsAny<string>()))
@@ -91,8 +90,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 ExpectedExceptionType = expectedExceptionType;
                 uuriMock = new Mock<UUri>(
                     uri,
-                    uriKind,
-                    null!);
+                    uriKind);
                 
                 // Setup uuri mock.
                 uuriMock.Setup(u => u.GetUriKindHelper(It.IsAny<string>()))
@@ -100,44 +98,6 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             }
         
             public UUriKind ArgAllowedUriKinds { get; }
-            public Type? ExpectedExceptionType { get; }
-            public UUri UUri => uuriMock.Object;
-            
-            // Methods.
-            public void Assert() =>
-                assertUUriMock?.Invoke(uuriMock);
-        }
-        
-        public class ToAbsoluteUriUsesBaseDirectoryTestElement
-        {
-            // Fields.
-            private readonly Action<Mock<UUri>>? assertUUriMock;
-            private readonly Mock<UUri> uuriMock;
-        
-            // Constructor.
-            public ToAbsoluteUriUsesBaseDirectoryTestElement(
-                string uri,
-                string? defaultBaseDirectory,
-                string? argBaseDirectory,
-                Action<Mock<UUri>>? assertUUriMock = null,
-                Type? expectedExceptionType = null)
-            {
-                // Set properties.
-                this.assertUUriMock = assertUUriMock;
-                ArgBaseDirectory = argBaseDirectory;
-                ExpectedExceptionType = expectedExceptionType;
-                uuriMock = new Mock<UUri>(
-                    uri,
-                    UUriToUUriKind(uri),
-                    defaultBaseDirectory!);
-                
-                // Setup uuri mock.
-                uuriMock.Setup(u => u.GetUriKindHelper(It.IsAny<string>()))
-                    .Returns<string>(UUriToUUriKind);
-            }
-        
-            // Properties.
-            public string? ArgBaseDirectory { get; }
             public Type? ExpectedExceptionType { get; }
             public UUri UUri => uuriMock.Object;
             
@@ -478,44 +438,6 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             }
         }
         
-        public static IEnumerable<object[]> ToAbsoluteUriUsesBaseDirectoryTests
-        {
-            get
-            {
-                var tests = new List<ToAbsoluteUriUsesBaseDirectoryTestElement>
-                {
-                    //null constructor, null method
-                    new(RelativeUri,
-                        null,
-                        null,
-                        expectedExceptionType: typeof(InvalidOperationException)),
-        
-                    //set constructor, null method
-                    new(RelativeUri,
-                        OnlineAbsUri,
-                        null,
-                        assertUUriMock: mock => mock.Verify(h => h.UriToAbsoluteUri(
-                            RelativeUri, OnlineAbsUri, UUriKind.OnlineRelative), Times.Once)),
-        
-                    //null constructor, set method
-                    new(RelativeUri,
-                        null,
-                        OnlineAbsUri,
-                        assertUUriMock: mock => mock.Verify(h => h.UriToAbsoluteUri(
-                            RelativeUri, OnlineAbsUri, UUriKind.OnlineRelative), Times.Once)),
-                    
-                    //set constructor, set method
-                    new(RelativeUri,
-                        OnlineAbsUri,
-                        OnlineAbsUri2,
-                        assertUUriMock: mock => mock.Verify(h => h.UriToAbsoluteUri(
-                            RelativeUri, OnlineAbsUri2, UUriKind.OnlineRelative), Times.Once)),
-                };
-        
-                return tests.Select(t => new object[] { t });
-            }
-        }
-        
         // Tests.
         [Theory]
         [InlineData(UUriKind.Absolute)]
@@ -524,11 +446,10 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         [InlineData(UUriKind.OnlineAbsolute)]
         public void CanConstruct(UUriKind uriKind)
         {
-            var uuriMock = new Mock<UUri>("testUri", uriKind, "defaultDir");
+            var uuriMock = new Mock<UUri>("testUri", uriKind);
         
             Assert.Equal("testUri", uuriMock.Object.OriginalUri);
             Assert.Equal(uriKind, uuriMock.Object.UriKind);
-            Assert.Equal("defaultDir", uuriMock.Object.DefaultBaseDirectory);
         }
         
         [Theory]
@@ -539,7 +460,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             Assert.Throws<ArgumentException>(
                 () =>
                 {
-                    var uuidMock = new Mock<UUri>(uri!, UUriKind.All, null!);
+                    var uuidMock = new Mock<UUri>(uri!, UUriKind.All);
                     try { _ = uuidMock.Object; }
                     catch(TargetInvocationException e) //unwrap from Moq
                     {
@@ -586,31 +507,13 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             }
         }
         
-        [Theory, MemberData(nameof(ToAbsoluteUriUsesBaseDirectoryTests))]
-        public void ToAbsoluteUriUsesBaseDirectory(ToAbsoluteUriUsesBaseDirectoryTestElement test)
-        {
-            if (test.ExpectedExceptionType is null)
-            {
-                test.UUri.ToAbsoluteUri(
-                    baseDirectory: test.ArgBaseDirectory);
-        
-                test.Assert();
-            }
-            else
-            {
-                Assert.Throws(test.ExpectedExceptionType!,
-                    () => test.UUri.ToAbsoluteUri(
-                        baseDirectory: test.ArgBaseDirectory));
-            }
-        }
-        
         [Fact]
         public void UriKindNoneThrowsException()
         {
             Assert.Throws<ArgumentException>(
                 () =>
                 {
-                    var uuidMock = new Mock<UUri>("myUri", UUriKind.None, null!);
+                    var uuidMock = new Mock<UUri>("myUri", UUriKind.None);
                     try { _ = uuidMock.Object; }
                     catch(TargetInvocationException e) //unwrap from Moq
                     {

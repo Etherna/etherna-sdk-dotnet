@@ -20,9 +20,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 {
     public class SwarmUUri(
         SwarmUri uri,
-        UUriKind allowedUriKinds = UUriKind.All,
-        string? defaultBaseDirectory = null)
-        : UUri(uri.ToString(), GetUriKind(uri.ToString()) & allowedUriKinds, defaultBaseDirectory)
+        UUriKind allowedUriKinds = UUriKind.All)
+        : UUri(uri.ToString(), GetUriKind(uri.ToString()) & allowedUriKinds)
     {
         // Public static methods.
         [SuppressMessage("Design", "CA1054:URI-like parameters should not be strings")]
