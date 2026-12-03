@@ -27,17 +27,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Fix https://github.com/advisories/GHSA-73j8-2gch-69rq -->
-    <PackageReference Include="Microsoft.Bcl.Memory" Version="10.0.15" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Etherna.Authentication.Native" Version="0.4.1" />
+    <PackageReference Include="Etherna.Authentication.Native" Version="0.5.0" />
     <PackageReference Include="GitVersion.MsBuild" Version="7.0.1">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.404">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>

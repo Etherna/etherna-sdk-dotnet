@@ -101,9 +101,9 @@ namespace Etherna.Sdk.Users.Index.Extensions
             var indexAClient = indexClientFactory.Create(new Uri("https://index-a.example/"));
             var indexBClient = indexClientFactory.Create(new Uri("https://index-b.example/"));
             var indexCClient = indexClientFactory.Create(new Uri("https://index-c.example/"));
-            var indexBParameters = await indexBClient.GetIndexParametersAsync();
-            var indexAParameters = await indexAClient.GetIndexParametersAsync();
-            var indexCParameters = await indexCClient.GetIndexParametersAsync();
+            var indexBParameters = await indexBClient.GetIndexParametersAsync(TestContext.Current.CancellationToken);
+            var indexAParameters = await indexAClient.GetIndexParametersAsync(TestContext.Current.CancellationToken);
+            var indexCParameters = await indexCClient.GetIndexParametersAsync(TestContext.Current.CancellationToken);
 
             // Assert.
             //each client calls its own index over the shared http client, and gets its own answer

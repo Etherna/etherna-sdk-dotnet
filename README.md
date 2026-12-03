@@ -197,7 +197,12 @@ component that receives only a client gets the user from it, also when the clien
 sign-in.
 
 The two sign-in flows, and how to read the identity of the signed-in user, are documented by
-[Etherna Authentication](https://github.com/Etherna/etherna-authentication#native-app--sign-in-choosing-the-flow-at-runtime).
+[Etherna Authentication](https://github.com/Etherna/etherna-authentication#native-app--sign-in-choosing-the-flow-at-runtime),
+as is how to [keep the session across runs](https://github.com/Etherna/etherna-authentication#native-app--keep-the-session-across-runs):
+a session saved to a file is restored by the next runs without interaction. When the session is over, its
+refresh token expired or revoked, the user clients throw `EthernaSessionEndedException`, an
+`InvalidOperationException` of Etherna Authentication, instead of the api exception of their service: sign
+in again.
 
 ### Upload to Swarm through the Etherna Gateway
 
@@ -477,9 +482,12 @@ Etherna SDK .Net builds with the standard .NET SDK:
 
 ```bash
 dotnet restore EthernaSdk.sln
-dotnet build   EthernaSdk.sln -c Release   # compiles every target framework
-dotnet test    EthernaSdk.sln -c Release   # runs the xUnit test projects
+dotnet build   EthernaSdk.sln -c Release              # compiles every target framework
+dotnet test    --solution EthernaSdk.sln -c Release   # runs the xUnit test projects
 ```
+
+The tests run on xUnit.net v3 and Microsoft Testing Platform, which `global.json` selects for `dotnet test`
+(.NET 10 SDK or later): a project or a solution is passed with `--project` or `--solution`.
 
 `TreatWarningsAsErrors=true` and `AnalysisMode=AllEnabledByDefault` are enabled on every project, so
 warnings break the build on every target framework.

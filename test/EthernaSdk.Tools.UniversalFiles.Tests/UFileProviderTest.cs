@@ -106,7 +106,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                     outputUUri: new BasicUUri(localFilePath, UUriKind.LocalAbsolute));
 
                 // Assert.
-                Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(localFilePath));
+                Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(localFilePath, TestContext.Current.CancellationToken));
                 var logEvent = Assert.Single(logger.Events);
                 Assert.Equal((LogLevel.Debug, "UFileCopiedToLocalFile"), (logEvent.Level, logEvent.Name));
                 Assert.Contains(swarmFileAddress.ToString(), logEvent.Message, StringComparison.Ordinal);

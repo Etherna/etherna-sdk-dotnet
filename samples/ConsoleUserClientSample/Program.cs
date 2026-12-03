@@ -17,7 +17,6 @@ using Etherna.Sdk.Users;
 using Etherna.Sdk.Users.Credit.Clients;
 using Microsoft.Extensions.DependencyInjection;
 using System;
-using System.ComponentModel;
 using System.Threading.Tasks;
 
 namespace ConsoleUserClientSample
@@ -120,15 +119,9 @@ namespace ConsoleUserClientSample
                 else //"password" grant flow
                     await ethernaSignInService.SignInAsync(apiKey);
             }
-            catch (InvalidOperationException e)
+            catch (InvalidOperationException e) //also when the browser can't be opened: the message advises the api key
             {
                 Console.WriteLine($"Error during authentication");
-                Console.WriteLine(e.Message);
-                throw;
-            }
-            catch (Win32Exception e)
-            {
-                Console.WriteLine($"Error opening browser on local system. Try to authenticate with API key.");
                 Console.WriteLine(e.Message);
                 throw;
             }

@@ -119,7 +119,7 @@ namespace Etherna.Sdk.Users.Gateway.Extensions
             await using var serviceProvider = services.BuildServiceProvider();
 
             // Action.
-            await serviceProvider.GetRequiredService<IEthernaSignInService>().SignInAsync("user.secret");
+            await serviceProvider.GetRequiredService<IEthernaSignInService>().SignInAsync("user.secret", TestContext.Current.CancellationToken);
 
             // Assert.
             //the api key flow requests the custom scopes at sign in
@@ -156,9 +156,9 @@ namespace Etherna.Sdk.Users.Gateway.Extensions
             var gatewayClient = serviceProvider.GetRequiredService<IEthernaUserGatewayClient>();
 
             // Action.
-            await serviceProvider.GetRequiredService<IEthernaSignInService>().SignInAsync("user.secret");
-            await gatewayClient.GetCurrentUserCreditAsync();
-            var etherAddress = await gatewayClient.AuthenticatedUser.GetEtherAddressAsync();
+            await serviceProvider.GetRequiredService<IEthernaSignInService>().SignInAsync("user.secret", TestContext.Current.CancellationToken);
+            await gatewayClient.GetCurrentUserCreditAsync(TestContext.Current.CancellationToken);
+            var etherAddress = await gatewayClient.AuthenticatedUser.GetEtherAddressAsync(TestContext.Current.CancellationToken);
 
             // Assert.
             //the client calls the gateway with the access token of the user it exposes
@@ -183,7 +183,7 @@ namespace Etherna.Sdk.Users.Gateway.Extensions
             await using var serviceProvider = services.BuildServiceProvider();
 
             // Action.
-            await serviceProvider.GetRequiredService<IEthernaSignInService>().SignInAsync("user.secret");
+            await serviceProvider.GetRequiredService<IEthernaSignInService>().SignInAsync("user.secret", TestContext.Current.CancellationToken);
 
             // Assert.
             //the api key flow requests the scopes at sign in

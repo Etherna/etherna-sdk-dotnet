@@ -93,7 +93,7 @@ namespace Etherna.Sdk.Users.Gateway.Clients
             var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient);
 
             // Action.
-            var batchId = await client.TryGetNewPostageBatchIdFromPostageRefAsync("batch-reference");
+            var batchId = await client.TryGetNewPostageBatchIdFromPostageRefAsync("batch-reference", TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(test.ExpectedBatchId, batchId);
@@ -110,7 +110,7 @@ namespace Etherna.Sdk.Users.Gateway.Clients
 
             // Action.
             var exception = await Assert.ThrowsAsync<EthernaGatewayApiException>(
-                () => client.TryGetNewPostageBatchIdFromPostageRefAsync("batch-reference"));
+                () => client.TryGetNewPostageBatchIdFromPostageRefAsync("batch-reference", TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Equal(410, exception.StatusCode);

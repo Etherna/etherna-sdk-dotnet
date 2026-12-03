@@ -145,7 +145,8 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 onWaitingBatchCreation: () => notifications.Add("waiting creation"),
                 onBatchCreated: batchId => notifications.Add($"created {batchId}"),
                 onWaitingBatchUsable: () => notifications.Add("waiting usable"),
-                onBatchUsable: () => notifications.Add("usable"));
+                onBatchUsable: () => notifications.Add("usable"),
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(PostageBatchId.Zero, boughtBatchId);
@@ -180,7 +181,10 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 timeProvider);
 
             // Action.
-            var (boughtBatchId, _) = await gatewayService.BuyPostageBatchAsync(BzzValue.FromInt32(1), PostageBatch.MinDepth);
+            var (boughtBatchId, _) = await gatewayService.BuyPostageBatchAsync(
+                BzzValue.FromInt32(1),
+                PostageBatch.MinDepth,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(BatchId, boughtBatchId);
@@ -207,7 +211,10 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 timeProvider);
 
             // Action.
-            var (boughtBatchId, _) = await gatewayService.BuyPostageBatchAsync(BzzValue.FromInt32(1), PostageBatch.MinDepth);
+            var (boughtBatchId, _) = await gatewayService.BuyPostageBatchAsync(
+                BzzValue.FromInt32(1),
+                PostageBatch.MinDepth,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(BatchId, boughtBatchId);
@@ -238,7 +245,10 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 logger);
 
             // Action.
-            await gatewayService.BuyPostageBatchAsync(BzzValue.FromInt32(1), PostageBatch.MinDepth);
+            await gatewayService.BuyPostageBatchAsync(
+                BzzValue.FromInt32(1),
+                PostageBatch.MinDepth,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(
@@ -283,7 +293,10 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 logger);
 
             // Action.
-            await gatewayService.BuyPostageBatchAsync(BzzValue.FromInt32(1), PostageBatch.MinDepth);
+            await gatewayService.BuyPostageBatchAsync(
+                BzzValue.FromInt32(1),
+                PostageBatch.MinDepth,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(
@@ -359,7 +372,10 @@ namespace Etherna.Sdk.Users.Gateway.Services
 
             // Action.
             var exception = await Assert.ThrowsAsync<EthernaGatewayApiException>(
-                () => gatewayService.BuyPostageBatchAsync(BzzValue.FromInt32(1), PostageBatch.MinDepth));
+                () => gatewayService.BuyPostageBatchAsync(
+                    BzzValue.FromInt32(1),
+                    PostageBatch.MinDepth,
+                    cancellationToken: TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Equal(410, exception.StatusCode);
@@ -417,7 +433,10 @@ namespace Etherna.Sdk.Users.Gateway.Services
 
             // Action.
             var exception = await Assert.ThrowsAsync<TimeoutException>(
-                () => gatewayService.BuyPostageBatchAsync(BzzValue.FromInt32(1), PostageBatch.MinDepth));
+                () => gatewayService.BuyPostageBatchAsync(
+                    BzzValue.FromInt32(1),
+                    PostageBatch.MinDepth,
+                    cancellationToken: TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Contains(BatchReferenceId, exception.Message, StringComparison.Ordinal);
@@ -444,7 +463,10 @@ namespace Etherna.Sdk.Users.Gateway.Services
 
             // Action.
             await Assert.ThrowsAsync<TimeoutException>(
-                () => gatewayService.BuyPostageBatchAsync(BzzValue.FromInt32(1), PostageBatch.MinDepth));
+                () => gatewayService.BuyPostageBatchAsync(
+                    BzzValue.FromInt32(1),
+                    PostageBatch.MinDepth,
+                    cancellationToken: TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Equal(GatewayService.BatchUsableTimeout, timeProvider.GetElapsedTime(0));
@@ -464,7 +486,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 logger: logger);
 
             // Action.
-            var isDefunded = await gatewayService.DefundResourceDownloadAsync(SwarmReference.PlainZero);
+            var isDefunded = await gatewayService.DefundResourceDownloadAsync(SwarmReference.PlainZero, TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.False(isDefunded);
@@ -486,7 +508,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 logger: logger);
 
             // Action.
-            await gatewayService.FundResourceDownloadAsync(SwarmReference.PlainZero);
+            await gatewayService.FundResourceDownloadAsync(SwarmReference.PlainZero, TestContext.Current.CancellationToken);
 
             // Assert.
             var logEvent = Assert.Single(logger.Events);

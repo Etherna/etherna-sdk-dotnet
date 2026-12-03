@@ -27,16 +27,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Etherna.Authentication.ClientCredentials" Version="0.4.1" />
+    <PackageReference Include="Etherna.Authentication.ClientCredentials" Version="0.5.0" />
     <PackageReference Include="GitVersion.MsBuild" Version="7.0.1">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.404">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
-    <PackageReference Include="Etherna.SwarmSdk" Version="0.6.0-alpha.134" />
+    <PackageReference Include="Etherna.SwarmSdk" Version="0.6.0-alpha.180" />
   </ItemGroup>
 
   <ItemGroup>

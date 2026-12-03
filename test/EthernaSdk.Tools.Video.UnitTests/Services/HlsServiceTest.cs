@@ -91,8 +91,14 @@ namespace Etherna.Sdk.Tools.Video.Services
             {
                 Directory.CreateDirectory(Path.Combine(directory, quality));
                 await BuildPlaylistFileHelper(Path.Combine(quality, "playlist.m3u8"), MediaPlaylistText);
-                await File.WriteAllBytesAsync(Path.Combine(directory, quality, "segment0.ts"), new byte[100]);
-                await File.WriteAllBytesAsync(Path.Combine(directory, quality, "segment1.ts"), new byte[50]);
+                await File.WriteAllBytesAsync(
+                    Path.Combine(directory, quality, "segment0.ts"),
+                    new byte[100],
+                    TestContext.Current.CancellationToken);
+                await File.WriteAllBytesAsync(
+                    Path.Combine(directory, quality, "segment1.ts"),
+                    new byte[50],
+                    TestContext.Current.CancellationToken);
             }
 
             // Action.

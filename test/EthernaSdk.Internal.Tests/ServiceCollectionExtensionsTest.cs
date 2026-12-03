@@ -140,8 +140,8 @@ namespace Etherna.Sdk.Internal
             var creditClient = serviceProvider.GetRequiredService<IEthernaInternalCreditClient>();
 
             // Action.
-            await creditClient.GetUserCreditAsync(UserAddress);
-            await creditClient.GetUserCreditAsync(UserAddress);
+            await creditClient.GetUserCreditAsync(UserAddress, TestContext.Current.CancellationToken);
+            await creditClient.GetUserCreditAsync(UserAddress, TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Single(tokenRequests);
@@ -171,9 +171,9 @@ namespace Etherna.Sdk.Internal
 
             // Action.
             if (addCreditClient)
-                await serviceProvider.GetRequiredService<IEthernaInternalCreditClient>().GetUserCreditAsync(UserAddress);
+                await serviceProvider.GetRequiredService<IEthernaInternalCreditClient>().GetUserCreditAsync(UserAddress, TestContext.Current.CancellationToken);
             if (addSsoClient)
-                await serviceProvider.GetRequiredService<IEthernaInternalSsoClient>().GetUserContactsAsync(UserAddress);
+                await serviceProvider.GetRequiredService<IEthernaInternalSsoClient>().GetUserContactsAsync(UserAddress, TestContext.Current.CancellationToken);
 
             // Assert.
             var expectedApiRequests = new List<(string, string?)>();
