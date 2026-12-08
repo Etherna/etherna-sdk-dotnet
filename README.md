@@ -270,9 +270,9 @@ throws `TimeoutException`. The optional callbacks report the progress of the two
 
 There is no default index: an application can use several indexes at the same time, each one on its
 own url. `AddEthernaIndexClient` registers an `IEthernaUserIndexClientFactory`, which creates the
-`IEthernaUserIndexClient` of an index from its base url, also chosen at runtime. The index client resolves
-the thumbnails of the videos it lists on Swarm: it needs an `ISwarmClient` in the container, the one
-`AddEthernaGatewayClient` registers.
+`IEthernaUserIndexClient` of an index from its base url, also chosen at runtime. The index client calls
+only its index, and needs no Swarm client: the thumbnails of the videos it lists are given as the index
+declares them, at their uri in the manifest of the video, without resolving their references on Swarm.
 
 ```csharp
 using Etherna.Sdk.Users;
@@ -281,7 +281,6 @@ using Etherna.Sdk.Users.Index.Models;
 using Microsoft.Extensions.DependencyInjection;
 
 services.AddEthernaUserClients("yourClientId", null, 11420)
-    .AddEthernaGatewayClient()
     .AddEthernaIndexClient();
 
 // ...build the service provider and sign in, as above.
@@ -386,9 +385,11 @@ if (published.Manifest is not null)
 }
 ```
 
-The overload taking also an `IUFileProvider` reads the files of the manifest through it: with a Swarm
-file provider each file is served whole by the gateway, with one request, instead of being composed
-chunk by chunk. The same service writes a manifest: `CreateVideoManifestChunksAsync` serializes a
+The overload taking an `IUFileProvider` instead of the chunk store reads the files of the manifest
+through it: with a Swarm file provider each file is served whole by the gateway, with one request,
+instead of being composed chunk by chunk. A read manifest gives what it declares: its entries are
+reached at their uri in the manifest, their content references are not resolved, and the files they
+lead to (as the segments of an HLS stream) are not looked for. The same service writes a manifest: `CreateVideoManifestChunksAsync` serializes a
 `VideoManifest` into the chunks of a local directory, ready to be uploaded, and returns its reference.
 
 ### Universal files — one API for local, online and Swarm files

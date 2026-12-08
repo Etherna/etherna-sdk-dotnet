@@ -35,24 +35,6 @@ namespace Etherna.Sdk.Tools.Video.Services
 {
     public class SwarmResourceReaderTest
     {
-        // Classes.
-        private sealed class CountingChunkStore(IReadOnlyChunkStore sourceChunkStore)
-            : ReadOnlyChunkStoreBase
-        {
-            // Properties.
-            public Dictionary<SwarmHash, int> Reads { get; } = new();
-
-            // Methods.
-            public override async Task<SwarmChunk> GetAsync(SwarmHash hash, CancellationToken cancellationToken = default)
-            {
-                Reads[hash] = Reads.GetValueOrDefault(hash) + 1;
-                return await sourceChunkStore.GetAsync(hash, cancellationToken);
-            }
-
-            public override Task<bool> HasChunkAsync(SwarmHash hash, CancellationToken cancellationToken = default) =>
-                sourceChunkStore.HasChunkAsync(hash, cancellationToken);
-        }
-
         // Fields.
         private readonly MemoryChunkStore memoryChunkStore = new();
 
@@ -66,11 +48,10 @@ namespace Etherna.Sdk.Tools.Video.Services
                 ["preview"] = await UploadStringFileHelper("preview content", memoryChunkStore),
                 ["details"] = await UploadStringFileHelper("details content", memoryChunkStore)
             });
-            var chunkStore = new CountingChunkStore(memoryChunkStore);
             List<SwarmAddress> requestedAddresses = [];
             var uFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object)
                 .UseSwarmUFiles(BuildSwarmClientMockHelper(memoryChunkStore, requestedAddresses).Object);
-            var resourceReader = new SwarmResourceReader(new ChunkService(), chunkStore, uFileProvider);
+            var resourceReader = new SwarmResourceReader(uFileProvider);
 
             // Action.
             var previewContent = await ReadToStringHelper(
@@ -84,38 +65,6 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Equal(
                 [new SwarmAddress(rootReference), new SwarmAddress(rootReference, "details")],
                 requestedAddresses);
-            Assert.Empty(chunkStore.Reads);
-        }
-
-        [Fact]
-        public async Task ResolveReferenceAsync_FetchesEachManifestNodeOnce()
-        {
-            // Setup.
-            var rootReference = await UploadManifestHelper(memoryChunkStore, new Dictionary<string, SwarmReference>
-            {
-                ["a/1"] = "0000000000000000000000000000000000000000000000000000000000000001",
-                ["a/2"] = "0000000000000000000000000000000000000000000000000000000000000002",
-                ["b/3"] = "0000000000000000000000000000000000000000000000000000000000000003"
-            });
-            var chunkStore = new CountingChunkStore(memoryChunkStore);
-            var resourceReader = new SwarmResourceReader(new ChunkService(), chunkStore);
-
-            // Action.
-            List<SwarmReference> references = [];
-            foreach (var path in new[] { "a/1", "a/2", "b/3", "a/1" })
-                references.Add(await resourceReader.ResolveReferenceAsync(new SwarmAddress(rootReference, path)));
-
-            // Assert.
-            Assert.Equal(
-                [
-                    "0000000000000000000000000000000000000000000000000000000000000001",
-                    "0000000000000000000000000000000000000000000000000000000000000002",
-                    "0000000000000000000000000000000000000000000000000000000000000003",
-                    "0000000000000000000000000000000000000000000000000000000000000001"
-                ],
-                references);
-            Assert.Equal(1, chunkStore.Reads[rootReference.Hash]);
-            Assert.All(chunkStore.Reads.Values, reads => Assert.Equal(1, reads));
         }
 
         // Helpers.

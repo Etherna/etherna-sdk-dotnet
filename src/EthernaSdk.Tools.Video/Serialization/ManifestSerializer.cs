@@ -17,13 +17,11 @@ using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1;
 using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2;
 using Etherna.Sdk.Tools.Video.Services;
 using Etherna.SwarmSdk.Models;
-using M3U8Parser;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -32,12 +30,9 @@ namespace Etherna.Sdk.Tools.Video.Serialization
     public static class ManifestSerializer
     {
         // Static methods.
-        public static async Task<(VideoManifest?, ValidationError[])> TryDeserializeManifest1Async(
-            JsonElement manifestJsonElement,
-            SwarmResourceReader resourceReader)
+        public static (VideoManifest?, ValidationError[]) TryDeserializeManifest1(
+            JsonElement manifestJsonElement)
         {
-            ArgumentNullException.ThrowIfNull(resourceReader);
-            
             // Get manifest.
             var manifestDto = manifestJsonElement.Deserialize(PublishedManifestJsonSerializerContext.Default.Manifest1Dto);
             if (manifestDto is null)
@@ -49,19 +44,19 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 return (null, validationErrors);
 
             // Build manifest.
+            /* A v1 manifest refers its contents directly by reference, the only way to reach them: the references
+             * are kept as they are, without reading anything. */
             //video sources
             List<VideoManifestVideoSource> videoSources = [];
             foreach (var videoSourceDto in manifestDto.Sources)
             {
-                var videoSourceChunkRef = await resourceReader.ResolveReferenceAsync(
-                    videoSourceDto.Reference).ConfigureAwait(false);
                 videoSources.Add(new VideoManifestVideoSource(
                     videoSourceDto.Quality + ".mp4",
                     VideoType.Mp4,
                     videoSourceDto.Quality,
                     videoSourceDto.Size ?? 100,
                     [],
-                    videoSourceChunkRef.Hash));
+                    SwarmReference.FromString(videoSourceDto.Reference)));
             }
             
             //thumbnail
@@ -71,13 +66,11 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 List<VideoManifestImageSource> imgSources = [];
                 foreach (var imgSourceDto in manifestDto.Thumbnail.Sources)
                 {
-                    var imgSourceChunkRef = await resourceReader.ResolveReferenceAsync(
-                        imgSourceDto.Value).ConfigureAwait(false);
                     imgSources.Add(new VideoManifestImageSource(
                         imgSourceDto.Key.TrimEnd('w') + ".jpg",
                         ImageType.Jpeg,
                         int.Parse(imgSourceDto.Key.TrimEnd('w'), CultureInfo.InvariantCulture),
-                        imgSourceChunkRef.Hash));
+                        SwarmReference.FromString(imgSourceDto.Value)));
                 }
 
                 thumbnail = new VideoManifestImage(
@@ -135,20 +128,19 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 return (null, errors.ToArray());
             
             // Parse additional data.
+            /* The manifest gives its entry points, as paths: their references are not resolved, and the files they
+             * lead to (as the segments of an Hls stream playlist) are found by a reader that knows the domain. */
             //captions
             List<VideoManifestCaptionSource> captions = [];
             foreach (var captionDto in detailsManifestDto.Captions ?? [])
             {
-                var captionSwarmUri = new SwarmUri(captionDto.Path, UriKind.RelativeOrAbsolute);
-                var captionSwarmAddress = captionSwarmUri.ToSwarmAddress(manifestReference);
-                var captionChunkReference = await resourceReader.ResolveReferenceAsync(captionSwarmAddress).ConfigureAwait(false);
                 var captionFileName = captionDto.Path.Split(SwarmAddress.Separator).Last();
 
                 captions.Add(new(
                     captionDto.Label,
                     captionDto.Lang,
                     captionFileName,
-                    captionChunkReference.Hash));
+                    null));
             }
             
             //thumb sources
@@ -171,16 +163,11 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                             _ => throw new InvalidOperationException()
                         };
 
-                    var swarmUri = new SwarmUri(thumbnailSourceDto.Path, UriKind.RelativeOrAbsolute);
-
-                    var thumbnailAddress = swarmUri.ToSwarmAddress(manifestReference);
-                    var thumbnailChunkRef = await resourceReader.ResolveReferenceAsync(thumbnailAddress).ConfigureAwait(false);
-                    
                     var thumbnailSource = new VideoManifestImageSource(
                         fileName,
                         imageType,
                         thumbnailSourceDto.Width,
-                        thumbnailChunkRef.Hash);
+                        null);
                     
                     thumbnailSources.Add(thumbnailSource);
                 }
@@ -196,68 +183,19 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             foreach (var videoSourceDto in detailsManifestDto.Sources)
             {
                 var videoType = Enum.Parse<VideoType>(videoSourceDto.Type, true);
-                
-                var videoSourceSwarmUri = new SwarmUri(videoSourceDto.Path, UriKind.RelativeOrAbsolute);
-                var videoSourceSwarmAddress = videoSourceSwarmUri.ToSwarmAddress(manifestReference);
-                var videoSourceChunkRef = await resourceReader.ResolveReferenceAsync(videoSourceSwarmAddress).ConfigureAwait(false);
-                
+
                 var sourceDirectoryPath = VideoManifestVideoSource.GetManifestVideoSourceBaseDirectory(videoType);
                 if (!videoSourceDto.Path.StartsWith(sourceDirectoryPath, StringComparison.Ordinal))
                     return (null, [new ValidationError(ValidationErrorType.InvalidVideoSource, "Invalid video source path")]);
                 var sourceRelativePath = videoSourceDto.Path[sourceDirectoryPath.Length..];
-                
-                // Check for additional files.
-                List<VideoManifestVideoSourceAdditionalFile> additionalFiles = [];
-                switch (videoType)
-                {
-                    case VideoType.Hls:
-                    {
-                        //if is master playlist, skip it
-                        if (videoSourceDto.Size == 0)
-                            break;
-                        
-                        //if is a stream playlist, read it from swarm
-                        var responseStream = await resourceReader.GetFileStreamAsync(videoSourceSwarmAddress).ConfigureAwait(false);
-                        using var memoryStream = new MemoryStream();
-                        await responseStream.CopyToAsync(memoryStream).ConfigureAwait(false);
-                        memoryStream.Position = 0;
-                
-                        var byteArrayContent = memoryStream.ToArray();
-                        await responseStream.DisposeAsync().ConfigureAwait(false);
-
-                        var playlistString = Encoding.UTF8.GetString(byteArrayContent);
-                        var playlist = MediaPlaylist.LoadFromText(playlistString);
-                        
-                        var playlistDirectoryPath =
-                            (videoSourceSwarmAddress.Path[..videoSourceSwarmAddress.Path.LastIndexOf(SwarmAddress.Separator)] + SwarmAddress.Separator).TrimStart(SwarmAddress.Separator);
-                            
-                        //retrieve segments as additional files
-                        foreach (var segment in playlist.MediaSegments.First().Segments)
-                        {
-                            var segmentPath = playlistDirectoryPath + segment.Uri;
-                            var segmentRelativePath = segmentPath[sourceDirectoryPath.Length..];
-                            
-                            var segmentSwarmAddress = new SwarmAddress(
-                                videoSourceSwarmAddress.Reference,
-                                segmentPath);
-                            
-                            additionalFiles.Add(new VideoManifestVideoSourceAdditionalFile(
-                                segmentRelativePath,
-                                (await resourceReader.ResolveReferenceAsync(
-                                    segmentSwarmAddress).ConfigureAwait(false)).Hash));
-                        }
-                        
-                        break;
-                    }
-                }
 
                 var videoSource = new VideoManifestVideoSource(
                     sourceRelativePath,
                     videoType,
                     videoSourceDto.Quality,
                     videoSourceDto.Size,
-                    additionalFiles.ToArray(),
-                    videoSourceChunkRef.Hash);
+                    [],
+                    null);
 
                 videoSources.Add(videoSource);
             }

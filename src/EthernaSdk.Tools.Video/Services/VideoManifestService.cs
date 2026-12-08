@@ -132,7 +132,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 mantarayManifest.Add(
                     videoSource.Uri.ToString(),
                     ManifestEntry.NewFile(
-                        videoSource.Metadata.ContentSwarmReference,
+                        videoSource.Metadata.ContentSwarmReference ?? throw MissingContentReferenceException(videoSource.Uri),
                         new Dictionary<string, string>
                         {
                             [ManifestEntry.ContentTypeKey] = videoSource.Metadata.MimeContentType,
@@ -161,7 +161,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 mantarayManifest.Add(
                     thumbnailSource.Uri.ToString(),
                     ManifestEntry.NewFile(
-                        thumbnailSource.Metadata.ContentSwarmReference,
+                        thumbnailSource.Metadata.ContentSwarmReference ?? throw MissingContentReferenceException(thumbnailSource.Uri),
                         new Dictionary<string, string>
                         {
                             [ManifestEntry.ContentTypeKey] = thumbnailSource.Metadata.MimeContentType,
@@ -176,7 +176,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 mantarayManifest.Add(
                     captionSource.Uri.ToString(),
                     ManifestEntry.NewFile(
-                        captionSource.Source.ContentSwarmReference,
+                        captionSource.Source.ContentSwarmReference ?? throw MissingContentReferenceException(captionSource.Uri),
                         new Dictionary<string, string>
                         {
                             [ManifestEntry.ContentTypeKey] = captionSource.Source.MimeContentType,
@@ -199,14 +199,13 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         public Task<PublishedVideoManifest> GetPublishedVideoManifestAsync(
             SwarmReference manifestReference,
-            IReadOnlyChunkStore chunkStore,
             IUFileProvider uFileProvider)
         {
             ArgumentNullException.ThrowIfNull(uFileProvider);
 
             return GetPublishedVideoManifestAsync(
                 manifestReference,
-                new SwarmResourceReader(chunkService, chunkStore, uFileProvider));
+                new SwarmResourceReader(uFileProvider));
         }
 
         // Helpers.
@@ -241,7 +240,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             // Deserialize document.
             var (videoManifest, errors) = version.Major switch
             {
-                1 => await ManifestSerializer.TryDeserializeManifest1Async(rootManifestJsonElement, resourceReader).ConfigureAwait(false),
+                1 => ManifestSerializer.TryDeserializeManifest1(rootManifestJsonElement),
                 2 => await ManifestSerializer.TryDeserializeManifest2Async(manifestReference, rootManifestJsonElement, resourceReader).ConfigureAwait(false),
                 _ => (null, [new ValidationError(ValidationErrorType.UnsupportedManifestVersion, $"Unsupported manifest version: {version}")])
             };
@@ -251,5 +250,12 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             return publishedManifest;
         }
+
+        /// <summary>
+        /// The manifest to write needs the reference of every content, which a manifest read from Swarm doesn't
+        /// resolve: it can't be written again as it is.
+        /// </summary>
+        private static InvalidOperationException MissingContentReferenceException(SwarmUri entryUri) =>
+            new($"The manifest entry {entryUri} has no content reference to write");
     }
 }

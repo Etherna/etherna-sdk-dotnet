@@ -33,7 +33,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.AotCompatibility
@@ -131,20 +130,15 @@ namespace Etherna.Sdk.AotCompatibility
 
         private static async Task<string> VerifyIndexClientAsync(IEthernaOpenIdConnectClient authenticatedUser)
         {
-            using var swarmClient = new SwarmClient(
-                ServiceUrl,
-                SwarmClients.Beehive,
-                new HttpClient(new CannedJsonHandler("{}")) { Timeout = Timeout.InfiniteTimeSpan });
-
             // An object request body, and a string response.
             var publishHandler = new CannedJsonHandler("\"probeVideoId\"");
-            var videoId = await new EthernaUserIndexClient(authenticatedUser, ServiceUrl, swarmClient, new HttpClient(publishHandler))
+            var videoId = await new EthernaUserIndexClient(authenticatedUser, ServiceUrl, new HttpClient(publishHandler))
                 .PublishNewVideoAsync(SwarmReference.FromString(Hash), PostageBatchId.FromString(Hash)).ConfigureAwait(false);
             Expect(videoId == "probeVideoId", "Unexpected video id.");
 
             // An enum query value, read through its [EnumMember] attribute.
             var voteHandler = new CannedJsonHandler("{}");
-            await new EthernaUserIndexClient(authenticatedUser, ServiceUrl, swarmClient, new HttpClient(voteHandler))
+            await new EthernaUserIndexClient(authenticatedUser, ServiceUrl, new HttpClient(voteHandler))
                 .VotesVideoAsync("probeVideoId", VoteValue.Down).ConfigureAwait(false);
             var voteUri = voteHandler.Requests.Single().Uri;
             Expect(voteUri.EndsWith("?value=Down", StringComparison.Ordinal), "Unexpected vote query.");
@@ -152,14 +146,14 @@ namespace Etherna.Sdk.AotCompatibility
             // A collection of objects as request body, serialized by the runtime type of its items, and a collection response.
             var validationHandler = new CannedJsonHandler(
                 $$"""[{"errorDetails":[],"hash":"{{Hash}}","isValid":true,"validationTime":"2026-01-01T00:00:00+00:00","videoId":"probeVideoId"}]""");
-            var validations = (await new EthernaUserIndexClient(authenticatedUser, ServiceUrl, swarmClient, new HttpClient(validationHandler))
+            var validations = (await new EthernaUserIndexClient(authenticatedUser, ServiceUrl, new HttpClient(validationHandler))
                 .GetBulkVideoValidationStatusByManifestsAsync([SwarmReference.FromString(Hash)]).ConfigureAwait(false)).ToArray();
             Expect(validations.Length == 1 && validations[0].IsValid == true, "Unexpected validation status.");
 
             // An object response.
             var parametersHandler = new CannedJsonHandler(
                 """{"commentMaxLength":1,"videoDescriptionMaxLength":2,"videoPersonalDataMaxLength":3,"videoTitleMaxLength":4}""");
-            var parameters = await new EthernaUserIndexClient(authenticatedUser, ServiceUrl, swarmClient, new HttpClient(parametersHandler))
+            var parameters = await new EthernaUserIndexClient(authenticatedUser, ServiceUrl, new HttpClient(parametersHandler))
                 .GetIndexParametersAsync().ConfigureAwait(false);
             Expect(parameters.VideoTitleMaxLength == 4, "Unexpected index parameters.");
 
@@ -191,7 +185,7 @@ namespace Etherna.Sdk.AotCompatibility
             try
             {
                 var personalData = new VideoManifestPersonalData("probeClient", "1.0", "probeSource", "probeVideo");
-                var manifest = new VideoManifest(
+                VideoManifest BuildManifest(SwarmReference? contentReference) => new(
                     1.78f,
                     new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
                     "probe description",
@@ -199,9 +193,10 @@ namespace Etherna.Sdk.AotCompatibility
                     "probe title",
                     Address,
                     personalData.Serialize(),
-                    [new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], SwarmReference.FromString(Hash))],
-                    new VideoManifestImage(1.78f, "probeBlurhash", [new VideoManifestImageSource("720.jpeg", ImageType.Jpeg, 720, SwarmReference.FromString(Hash))]),
+                    [new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], contentReference)],
+                    new VideoManifestImage(1.78f, "probeBlurhash", [new VideoManifestImageSource("720.jpeg", ImageType.Jpeg, 720, contentReference)]),
                     []);
+                var manifest = BuildManifest(SwarmReference.FromString(Hash));
 
                 // Write the manifest as chunks, and read it back as a published one.
                 var videoManifestService = new VideoManifestService(new ChunkService());
@@ -212,7 +207,8 @@ namespace Etherna.Sdk.AotCompatibility
                     new LocalDirectoryChunkStore(chunksDirectory)).ConfigureAwait(false);
 
                 Expect(published.ValidationErrors.Count == 0, "Unexpected validation errors.");
-                Expect(published.Manifest is not null && published.Manifest.Equals(manifest), "The manifest read back differs.");
+                //a read manifest gives what it declares: its entries, without resolving their references
+                Expect(published.Manifest is not null && published.Manifest.Equals(BuildManifest(null)), "The manifest read back differs.");
                 Expect(personalData.Equals(published.Manifest!.PersonalData), "The personal data read back differs.");
 
                 return $"reference {reference}, schema {published.SchemaVersion}, read back equal";
