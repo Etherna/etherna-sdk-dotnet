@@ -12,13 +12,12 @@
 // You should have received a copy of the GNU Lesser General Public License along with Etherna SDK .Net.
 // If not, see <https://www.gnu.org/licenses/>.
 
-using Etherna.Sdk.Tools.UniversalFiles;
 using Etherna.SwarmSdk.Models;
 using System;
 using System.IO;
 using System.Threading.Tasks;
 
-namespace Etherna.Sdk.Tools.Video.Models
+namespace Etherna.Sdk.Tools.UniversalFiles
 {
     public class FileBase(
         long byteSize,

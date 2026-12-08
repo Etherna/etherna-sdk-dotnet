@@ -13,8 +13,8 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Sdk.Tools.UniversalFiles;
+using Etherna.Sdk.Tools.UniversalFiles.Extensions;
 using Etherna.Sdk.Tools.Video.Models;
-using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
 using M3U8Parser;
@@ -50,17 +50,11 @@ namespace Etherna.Sdk.Tools.Video.Services
             foreach (var streamInfo in masterPlaylist.Streams)
             {
                 // Build stream playlist file.
-                var streamPlaylistFile = await FileBase.BuildFromUFileAsync(
-                    uFileProvider.BuildNewUFile(CombinePlaylistUri(masterFileDirectory, streamInfo.Uri)))
-                    .ConfigureAwait(false);
-                SwarmAddress? streamSwarmAddress = null;
-                if (masterSwarmAddress is not null)
-                {
-                    streamSwarmAddress = CombinePlaylistAddress(masterSwarmAddress.Value, streamInfo.Uri);
-                    streamPlaylistFile.SwarmReference = await SwarmAddressResolver.ResolveReferenceAsync(
-                        streamSwarmAddress.Value,
-                        chunkStore).ConfigureAwait(false);
-                }
+                var streamSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, streamInfo.Uri);
+                var streamPlaylistFile = await uFileProvider.BuildFileAsync(
+                    CombinePlaylistUri(masterFileDirectory, streamInfo.Uri),
+                    streamSwarmAddress,
+                    chunkStore).ConfigureAwait(false);
                 
                 // Parse stream playlist.
                 var variant = await ParseVideoVariantFromHlsStreamPlaylistFileAsync(
@@ -99,18 +93,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             foreach (var segment in streamPlaylist.MediaSegments.First().Segments)
             {
                 // Build segment file.
-                var segmentFile = await FileBase.BuildFromUFileAsync(
-                    uFileProvider.BuildNewUFile(CombinePlaylistUri(streamPlaylistDirectory, segment.Uri)))
-                    .ConfigureAwait(false);
-                if (streamPlaylistSwarmAddress is not null)
-                {
-                    var segmentSwarmAddress = CombinePlaylistAddress(streamPlaylistSwarmAddress.Value, segment.Uri);
-                    segmentFile.SwarmReference = await SwarmAddressResolver.ResolveReferenceAsync(
-                            segmentSwarmAddress,
-                            chunkStore).ConfigureAwait(false);
-                }
-
-                segmentFiles.Add(segmentFile);
+                segmentFiles.Add(await uFileProvider.BuildFileAsync(
+                    CombinePlaylistUri(streamPlaylistDirectory, segment.Uri),
+                    CombinePlaylistAddress(streamPlaylistSwarmAddress, segment.Uri),
+                    chunkStore).ConfigureAwait(false));
             }
 
             return new HlsVideoVariant(
@@ -137,9 +123,12 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         // Helpers.
         // The uris in a playlist are relative to the playlist (RFC 8216, 4.1): a relative one is appended to the
-        // directory of the playlist, an absolute one is kept.
-        private static SwarmAddress CombinePlaylistAddress(SwarmAddress playlistAddress, string uri) =>
-            SwarmUri.Combine(GetPlaylistDirectory(playlistAddress), uri).ToSwarmAddress();
+        // directory of the playlist, an absolute one is kept. A playlist that isn't on Swarm has no address, and
+        // neither have the files it lists.
+        private static SwarmAddress? CombinePlaylistAddress(SwarmAddress? playlistAddress, string uri) =>
+            playlistAddress is null ?
+                (SwarmAddress?)null : //a bare null would be read as a string, which converts to an address
+                SwarmUri.Combine(GetPlaylistDirectory(playlistAddress.Value), uri).ToSwarmAddress();
 
         private static UUri CombinePlaylistUri(UUri playlistDirectory, string uri) => playlistDirectory switch
         {
