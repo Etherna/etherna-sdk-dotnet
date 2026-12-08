@@ -27,13 +27,15 @@ namespace Etherna.Sdk.Tools.Video.Models
         string? quality,
         long totalSourceSize,
         VideoManifestVideoSourceAdditionalFile[] additionalFiles,
-        SwarmReference directContentReference)
+        SwarmReference? directContentReference)
     {
         // Properties.
         /// <summary>
-        /// Content direct swarm hash. Used to link internal mantaray path to resource.
+        /// Content direct swarm reference. Used to link internal mantaray path to resource. A manifest read from Swarm
+        /// doesn't resolve it: the content is at the uri of the source in the manifest (a v1 manifest gives the
+        /// reference itself).
         /// </summary>
-        public SwarmReference ContentSwarmReference { get; } = directContentReference;
+        public SwarmReference? ContentSwarmReference { get; } = directContentReference;
         
         /// <summary>
         /// The file name, used to set the download file name in mantaray

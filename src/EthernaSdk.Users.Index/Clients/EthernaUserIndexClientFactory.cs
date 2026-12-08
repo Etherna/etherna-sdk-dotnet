@@ -13,7 +13,6 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Authentication;
-using Etherna.SwarmSdk;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -26,7 +25,6 @@ namespace Etherna.Sdk.Users.Index.Clients
         IEthernaOpenIdConnectClient authenticatedUser,
         string httpClientName,
         IHttpClientFactory httpClientFactory,
-        ISwarmClient swarmClient,
         ILogger<EthernaUserIndexClient>? logger)
         : IEthernaUserIndexClientFactory
     {
@@ -40,7 +38,6 @@ namespace Etherna.Sdk.Users.Index.Clients
             return new EthernaUserIndexClient(
                 authenticatedUser,
                 indexBaseUrl,
-                swarmClient,
                 httpClientFactory.CreateClient(httpClientName),
                 logger);
         }

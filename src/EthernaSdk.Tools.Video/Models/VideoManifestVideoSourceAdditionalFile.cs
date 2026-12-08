@@ -40,7 +40,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         public string SourceRelativePath { get; } = sourceRelativePath;
 
         /// <summary>
-        /// Absolute swarm hash. Used to link internal mantaray path to resource.
+        /// Absolute swarm reference. Used to link internal mantaray path to resource.
         /// </summary>
         public SwarmReference SwarmReference { get; } = swarmReference;
         

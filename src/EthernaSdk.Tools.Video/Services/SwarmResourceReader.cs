@@ -18,26 +18,36 @@ using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Services;
 using Etherna.SwarmSdk.Stores;
-using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
 {
     /// <summary>
-    /// Reads the resources of a published video manifest by their Swarm address.
-    /// File contents are read through the file provider when one is given (a Swarm file is then served whole by the
-    /// bzz endpoint, one request per file) and through the chunk store otherwise. Entry references are always resolved
-    /// through the chunk store, walking the mantaray manifest of each root reference once per reader.
+    /// Reads the files of a published video manifest by their Swarm address: through the file provider when it is
+    /// built with one (a Swarm file is then served whole by the bzz endpoint, one request per file), chunk by chunk
+    /// through the chunk store otherwise. It resolves no entry reference: the entries are reached by their address.
     /// </summary>
-    public sealed class SwarmResourceReader(
-        IChunkService chunkService,
-        IReadOnlyChunkStore chunkStore,
-        IUFileProvider? uFileProvider = null)
+    public sealed class SwarmResourceReader
     {
         // Fields.
-        private readonly Dictionary<SwarmReference, ReferencedMantarayManifest> mantarayManifests = new();
+        private readonly IChunkService? chunkService;
+        private readonly IReadOnlyChunkStore? chunkStore;
+        private readonly IUFileProvider? uFileProvider;
+
+        // Constructors.
+        public SwarmResourceReader(
+            IChunkService chunkService,
+            IReadOnlyChunkStore chunkStore)
+        {
+            this.chunkService = chunkService;
+            this.chunkStore = chunkStore;
+        }
+
+        public SwarmResourceReader(IUFileProvider uFileProvider)
+        {
+            this.uFileProvider = uFileProvider;
+        }
 
         // Methods.
         /// <summary>
@@ -49,47 +59,13 @@ namespace Etherna.Sdk.Tools.Video.Services
         public async Task<Stream> GetFileStreamAsync(SwarmAddress address)
         {
             if (uFileProvider is null)
-                return await chunkService.GetFileStreamFromAddressAsync(
+                return await chunkService!.GetFileStreamFromAddressAsync(
                     address,
                     ManifestPathResolver.BrowserResolver,
-                    chunkStore).ConfigureAwait(false);
+                    chunkStore!).ConfigureAwait(false);
 
             var uFile = uFileProvider.BuildNewUFile(new SwarmUUri(address));
             return (await uFile.ReadToStreamAsync().ConfigureAwait(false)).Stream;
-        }
-
-        /// <summary>
-        /// Resolve the entry reference of an address, walking its mantaray manifest.
-        /// </summary>
-        /// <param name="address">The resource address</param>
-        /// <returns>The resolved reference</returns>
-        public async Task<SwarmReference> ResolveReferenceAsync(SwarmAddress address)
-        {
-            if (!mantarayManifests.TryGetValue(address.Reference, out var mantarayManifest))
-            {
-                mantarayManifest = await ReferencedMantarayManifest.BuildNewAsync(
-                    address.Reference,
-                    chunkStore).ConfigureAwait(false);
-                mantarayManifests[address.Reference] = mantarayManifest;
-            }
-
-            return (await mantarayManifest.GetResourceInfoAsync(
-                address.Path,
-                ManifestPathResolver.IdentityResolver).ConfigureAwait(false)).Result.Reference;
-        }
-
-        /// <summary>
-        /// Resolve a reference from a hash, or from an address (root reference + path) through its mantaray manifest.
-        /// </summary>
-        /// <param name="referenceOrAddress">A hash, or an address</param>
-        /// <returns>The resolved reference</returns>
-        public Task<SwarmReference> ResolveReferenceAsync(string referenceOrAddress)
-        {
-            ArgumentNullException.ThrowIfNull(referenceOrAddress);
-
-            if (SwarmHash.IsValidHash(referenceOrAddress))
-                return Task.FromResult(new SwarmReference(SwarmHash.FromString(referenceOrAddress), null));
-            return ResolveReferenceAsync(SwarmAddress.FromString(referenceOrAddress));
         }
     }
 }

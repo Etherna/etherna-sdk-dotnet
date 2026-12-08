@@ -23,10 +23,14 @@ namespace Etherna.Sdk.Tools.Video.Models
         string label,
         string languageCode,
         string fileName,
-        SwarmReference directContentReference)
+        SwarmReference? directContentReference)
     {
         // Properties.
-        public SwarmReference ContentSwarmReference { get; } = directContentReference;
+        /// <summary>
+        /// Content direct swarm reference. Used to link internal mantaray path to resource. A manifest read from Swarm
+        /// doesn't resolve it: the content is at the uri of the caption in the manifest.
+        /// </summary>
+        public SwarmReference? ContentSwarmReference { get; } = directContentReference;
         public string FileName { get; } = fileName;
         public string Label { get; } = label;
         public string LanguageCode { get; } = languageCode;

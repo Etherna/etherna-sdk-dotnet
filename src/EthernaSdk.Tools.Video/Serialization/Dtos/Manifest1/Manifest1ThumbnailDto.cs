@@ -13,6 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Sdk.Tools.Video.Models;
+using Etherna.SwarmSdk.Models;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -53,6 +54,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1
                 if (!int.TryParse(source.Key.Replace("w", "", StringComparison.OrdinalIgnoreCase), out var width) ||
                     width <= 0)
                     errors.Add(new ValidationError(ValidationErrorType.InvalidThumbnailSource, $"Thumbnail has wrong width"));
+                if (!SwarmReference.IsValidReference(source.Value))
+                    errors.Add(new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has an invalid reference"));
             }
 
             return errors.ToArray();

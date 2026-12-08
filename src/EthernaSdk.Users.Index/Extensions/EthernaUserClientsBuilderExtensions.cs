@@ -15,7 +15,6 @@
 using Etherna.Authentication;
 using Etherna.Sdk.Tools.Video.Services;
 using Etherna.Sdk.Users.Index.Clients;
-using Etherna.SwarmSdk;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -41,7 +40,6 @@ namespace Etherna.Sdk.Users
                     serviceProvider.GetRequiredService<IEthernaOpenIdConnectClient>(),
                     builder.HttpClientName,
                     serviceProvider.GetRequiredService<IHttpClientFactory>(),
-                    serviceProvider.GetRequiredService<ISwarmClient>(),
                     serviceProvider.GetService<ILogger<EthernaUserIndexClient>>()));
 
             // Request the default api scope of the service at sign in, unless the sign in has custom scopes.

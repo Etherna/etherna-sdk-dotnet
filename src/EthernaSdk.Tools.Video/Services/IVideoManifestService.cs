@@ -30,7 +30,9 @@ namespace Etherna.Sdk.Tools.Video.Services
             IPostageStampIssuer? postageStampIssuer = null);
 
         /// <summary>
-        /// Get a published video manifest, reading every resource through the chunk store.
+        /// Get a published video manifest, reading its files chunk by chunk through the chunk store. It gives what
+        /// the manifest declares: the entries are reached at their uri in the manifest, without resolving their
+        /// references, and the files they lead to (as the segments of an Hls stream) are not looked for.
         /// </summary>
         /// <param name="manifestReference">The manifest root reference</param>
         /// <param name="chunkStore">The chunk store</param>
@@ -40,17 +42,16 @@ namespace Etherna.Sdk.Tools.Video.Services
             IReadOnlyChunkStore chunkStore);
 
         /// <summary>
-        /// Get a published video manifest, reading file contents through the file provider and resolving entry
-        /// references through the chunk store. A Swarm file provider serves each file whole from the bzz endpoint,
-        /// instead of composing it chunk by chunk.
+        /// Get a published video manifest, reading its files through the file provider: a Swarm file provider serves
+        /// each file whole from the bzz endpoint, instead of composing it chunk by chunk. It gives what the manifest
+        /// declares: the entries are reached at their uri in the manifest, without resolving their references, and
+        /// the files they lead to (as the segments of an Hls stream) are not looked for.
         /// </summary>
         /// <param name="manifestReference">The manifest root reference</param>
-        /// <param name="chunkStore">The chunk store, resolving the entry references</param>
-        /// <param name="uFileProvider">The file provider, reading the file contents</param>
+        /// <param name="uFileProvider">The file provider, reading the files</param>
         /// <returns>The published video manifest, with its validation errors</returns>
         Task<PublishedVideoManifest> GetPublishedVideoManifestAsync(
             SwarmReference manifestReference,
-            IReadOnlyChunkStore chunkStore,
             IUFileProvider uFileProvider);
     }
 }

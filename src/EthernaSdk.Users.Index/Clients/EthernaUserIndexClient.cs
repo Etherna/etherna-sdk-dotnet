@@ -17,11 +17,8 @@ using Etherna.Sdk.Index.GenClients;
 using Etherna.Sdk.Tools.Video.Models;
 using Etherna.Sdk.Users.Index.Extensions;
 using Etherna.Sdk.Users.Index.Models;
-using Etherna.SwarmSdk;
 using Etherna.SwarmSdk.Exceptions;
-using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
-using Etherna.SwarmSdk.Stores;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System;
@@ -38,7 +35,6 @@ namespace Etherna.Sdk.Users.Index.Clients
     public class EthernaUserIndexClient(
         IEthernaOpenIdConnectClient authenticatedUser,
         Uri baseUrl,
-        ISwarmClient swarmClient,
         HttpClient httpClient,
         ILogger<EthernaUserIndexClient>? logger = null)
         : IEthernaUserIndexClient
@@ -160,8 +156,6 @@ namespace Etherna.Sdk.Users.Index.Clients
 
         public async Task<PaginatedResult<VideoPreview>> GetLastPublishedVideosAsync(int? page = null, int? take = null, CancellationToken cancellationToken = default)
         {
-            var chunkStore = new SwarmClientChunkStore(swarmClient);
-            
             // Get API result.
             var result = await generatedVideosClient.Latest3Async(page, take, cancellationToken).ConfigureAwait(false);
 
@@ -188,19 +182,16 @@ namespace Etherna.Sdk.Users.Index.Clients
                                 _ => throw new InvalidOperationException()
                             };
 
-                        var swarmUri = new SwarmUri(thumbSourceDto.Path, UriKind.RelativeOrAbsolute);
-
-                        var thumbAddress = swarmUri.ToSwarmAddress(v.Hash!);
-                        var thumbChunkRef = await SwarmAddressResolver.ResolveReferenceAsync(
-                            thumbAddress,
-                            chunkStore,
-                            cancellationToken: cancellationToken).ConfigureAwait(false);
-                        
+                        // The thumbnail is reached at its uri in the manifest of the video: its content reference
+                        // is not resolved. A v1 manifest refers it directly, and the index gives that reference as
+                        // the path: it is kept.
                         var thumbSource = new VideoManifestImageSource(
                             fileName,
                             imageType,
                             thumbSourceDto.Width,
-                            thumbChunkRef.Hash);
+                            SwarmReference.IsValidReference(thumbSourceDto.Path) ?
+                                SwarmReference.FromString(thumbSourceDto.Path) :
+                                (SwarmReference?)null); //a bare null would be read as a string, which converts to a reference
                         
                         thumbnailSources.Add(thumbSource);
                     }

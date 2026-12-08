@@ -127,35 +127,21 @@ namespace Etherna.Sdk.Tools.Video.Services
                                         null,
                                         0,
                                         [],
-                                        "0000000000000000000000000000000000000000000000000000000000000012"),
+                                        null),
                                     new VideoManifestVideoSource(
                                         "480p/playlist.m3u8",
                                         VideoType.Hls,
                                         "480p",
                                         2471,
-                                        [
-                                            new VideoManifestVideoSourceAdditionalFile("480p/0.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000001"),
-                                            new VideoManifestVideoSourceAdditionalFile("480p/1.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000002"),
-                                            new VideoManifestVideoSourceAdditionalFile("480p/2.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000003")
-                                        ],
-                                        "98551f01c134dcf52cc97b66d4dfb8974f3667768de29c050b66ee7b9031cc90"),
+                                        [],
+                                        null),
                                     new VideoManifestVideoSource(
                                         "360p/playlist.m3u8",
                                         VideoType.Hls,
                                         "360p",
                                         2448,
-                                        [
-                                            new VideoManifestVideoSourceAdditionalFile("360p/0.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000004"),
-                                            new VideoManifestVideoSourceAdditionalFile("360p/1.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000005"),
-                                            new VideoManifestVideoSourceAdditionalFile("360p/2.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000006")
-                                        ],
-                                        "91e5edc7824b52cd711041f597f2ff3e1f32a646f3d648a486246ffca484712d")
+                                        [],
+                                        null)
                                 ],
                                 new VideoManifestImage(
                                     1.7777778f,
@@ -165,29 +151,29 @@ namespace Etherna.Sdk.Tools.Video.Services
                                             "270.jpg",
                                             ImageType.Jpeg,
                                             480,
-                                            "0000000000000000000000000000000000000000000000000000000000000010"),
+                                            null),
                                         new VideoManifestImageSource(
                                             "540.jpg",
                                             ImageType.Jpeg,
                                             960,
-                                            "0000000000000000000000000000000000000000000000000000000000000011")
+                                            null)
                                     ]),
                                 [
                                     new VideoManifestCaptionSource(
                                         "Arabic",
                                         "ar",
                                         "0.vtt",
-                                        "0000000000000000000000000000000000000000000000000000000000000007"),
+                                        null),
                                     new VideoManifestCaptionSource(
                                         "Bulgarian",
                                         "bg",
                                         "1.vtt",
-                                        "0000000000000000000000000000000000000000000000000000000000000008"),
+                                        null),
                                     new VideoManifestCaptionSource(
                                         "Catalan",
                                         "ca",
                                         "2.vtt",
-                                        "0000000000000000000000000000000000000000000000000000000000000009")
+                                        null)
                                 ],
                                 DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00")),
                             [],
@@ -263,35 +249,21 @@ namespace Etherna.Sdk.Tools.Video.Services
                                         null,
                                         0,
                                         [],
-                                        "0000000000000000000000000000000000000000000000000000000000000012"),
+                                        null),
                                     new VideoManifestVideoSource(
                                         "480p/playlist.m3u8",
                                         VideoType.Hls,
                                         "480p",
                                         2471,
-                                        [
-                                            new VideoManifestVideoSourceAdditionalFile("480p/0.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000001"),
-                                            new VideoManifestVideoSourceAdditionalFile("480p/1.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000002"),
-                                            new VideoManifestVideoSourceAdditionalFile("480p/2.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000003")
-                                        ],
-                                        "98551f01c134dcf52cc97b66d4dfb8974f3667768de29c050b66ee7b9031cc90"),
+                                        [],
+                                        null),
                                     new VideoManifestVideoSource(
                                         "360p/playlist.m3u8",
                                         VideoType.Hls,
                                         "360p",
                                         2448,
-                                        [
-                                            new VideoManifestVideoSourceAdditionalFile("360p/0.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000004"),
-                                            new VideoManifestVideoSourceAdditionalFile("360p/1.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000005"),
-                                            new VideoManifestVideoSourceAdditionalFile("360p/2.ts",
-                                                "0000000000000000000000000000000000000000000000000000000000000006")
-                                        ],
-                                        "91e5edc7824b52cd711041f597f2ff3e1f32a646f3d648a486246ffca484712d")
+                                        [],
+                                        null)
                                 ],
                                 new VideoManifestImage(
                                     1.7777778f,
@@ -301,12 +273,12 @@ namespace Etherna.Sdk.Tools.Video.Services
                                             "270.jpg",
                                             ImageType.Jpeg,
                                             480,
-                                            "0000000000000000000000000000000000000000000000000000000000000010"),
+                                            null),
                                         new VideoManifestImageSource(
                                             "540.jpg",
                                             ImageType.Jpeg,
                                             960,
-                                            "0000000000000000000000000000000000000000000000000000000000000011")
+                                            null)
                                     ]),
                                 [],
                                 DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00")),
@@ -505,6 +477,43 @@ namespace Etherna.Sdk.Tools.Video.Services
             // Cleanup.
             Directory.Delete(chunkDirectory.FullName, true);
         }
+
+        [Fact]
+        public async Task CreateVideoManifestChunksFromReadManifestThrowsAsync()
+        {
+            // Setup.
+            var videoManifestService = new VideoManifestService(new ChunkService());
+            var chunkDirectory = Directory.CreateTempSubdirectory();
+            var manifestReference = await videoManifestService.CreateVideoManifestChunksAsync(
+                new VideoManifest(
+                    aspectRatio: 1.78f,
+                    createdAt: new DateTimeOffset(2026, 01, 01, 0, 0, 0, TimeSpan.Zero),
+                    description: "My description",
+                    duration: TimeSpan.FromSeconds(42),
+                    title: "I'm a title",
+                    ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
+                    personalData: null,
+                    videoSources: [new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], SwarmReference.PlainZero)],
+                    thumbnail: new VideoManifestImage(
+                        aspectRatio: 1.78f,
+                        "UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay",
+                        [new VideoManifestImageSource("720.jpeg", ImageType.Jpeg, 720, SwarmReference.PlainZero)]),
+                    captionSources: []),
+                chunkDirectory.FullName);
+            var readManifest = (await videoManifestService.GetPublishedVideoManifestAsync(
+                manifestReference,
+                new LocalDirectoryChunkStore(chunkDirectory.FullName))).Manifest!;
+
+            // Action.
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => videoManifestService.CreateVideoManifestChunksAsync(readManifest, chunkDirectory.FullName));
+
+            // Assert.
+            Assert.Contains("sources/mp4/720p.mp4", exception.Message, StringComparison.Ordinal);
+
+            // Cleanup.
+            Directory.Delete(chunkDirectory.FullName, true);
+        }
         
         [Theory, MemberData(nameof(ParseManifestTests))]
         public async Task ParseManifestAsync(ParseManifestTestElement test)
@@ -531,6 +540,27 @@ namespace Etherna.Sdk.Tools.Video.Services
                 StringComparison.Ordinal);
         }
 
+        [Fact]
+        public async Task ParseManifestV1WithThumbnailAddressIsInvalidAsync()
+        {
+            // Setup.
+            var chunkStore = new MemoryChunkStore();
+            var manifest = BuildNewManifestHelper(chunkStore);
+            AddRootFileToManifestHelper(manifest, "manifest", await UploadStringFileHelper(
+                """{"v":"1.1","title":"title 3","description":"test!!!","duration":19,"originalQuality":"1954p","ownerAddress":"0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246","createdAt":1660397733617,"updatedAt":1660397733617,"thumbnail":{"blurhash":"UTHoa;-VEVO=??v]SlOu2ep0slR:kisia*bJ","aspectRatio":1.7777777777777777,"sources":{"720w":"5d69d94f1ffa17560a88abc4a99aa40b0cabe6012766f51e5c19193887adacb1/720.jpg"}},"sources":[{"reference":"e44671417466df08d3b67d74a081021ab2bba70224fc0d6e4d00c35d80328c6c","quality":"1954p","size":3739997,"bitrate":1574736}],"batchId":"5d35cbf4cea6349c1f74340ce9f0befd7a60a17426508da7b205871d683a3a23"}""", chunkStore));
+            var rootHash = (await manifest.GetReferenceAsync(new Hasher(), TestContext.Current.CancellationToken)).Hash;
+            VideoManifestService videoManifestService = new(new ChunkService());
+
+            // Action.
+            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(rootHash, chunkStore);
+
+            // Assert.
+            Assert.Null(publishedManifest.Manifest);
+            Assert.Equal(
+                [(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has an invalid reference")],
+                publishedManifest.ValidationErrors.Select(e => (e.ErrorType, e.ErrorMessage)));
+        }
+
         [Theory, MemberData(nameof(ParseManifestTests))]
         public async Task ParseManifestWithFileProviderAsync(ParseManifestTestElement test)
         {
@@ -539,43 +569,21 @@ namespace Etherna.Sdk.Tools.Video.Services
             // Setup.
             var chunkStore = new MemoryChunkStore();
             var rootHash = await test.UploadContentsAsync(chunkStore);
-            var swarmClientMock = new Mock<ISwarmClient>();
-            swarmClientMock.Setup(c => c.GetFileAsync(
-                    It.IsAny<SwarmAddress>(),
-                    It.IsAny<bool?>(),
-                    It.IsAny<RedundancyLevel?>(),
-                    It.IsAny<RedundancyStrategy?>(),
-                    It.IsAny<bool?>(),
-                    It.IsAny<string?>(),
-                    It.IsAny<int?>(),
-                    It.IsAny<long?>(),
-                    It.IsAny<string?>(),
-                    It.IsAny<string?>(),
-                    It.IsAny<CancellationToken>()))
-                .Returns(new InvocationFunc(invocation =>
-                    GetFileResponseHelper((SwarmAddress)invocation.Arguments[0]!, chunkStore)));
+            var swarmClientMock = BuildSwarmClientMockHelper(chunkStore);
             var uFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object)
                 .UseSwarmUFiles(swarmClientMock.Object);
             VideoManifestService videoManifestService = new(new ChunkService());
         
             // Action.
-            var videoManifest = await videoManifestService.GetPublishedVideoManifestAsync(rootHash, chunkStore, uFileProvider);
+            var videoManifest = await videoManifestService.GetPublishedVideoManifestAsync(rootHash, uFileProvider);
         
             // Assert.
             Assert.Equal(test.ExpectedManifest, videoManifest);
-            swarmClientMock.Verify(c => c.GetFileAsync(
-                    It.IsAny<SwarmAddress>(),
-                    It.IsAny<bool?>(),
-                    It.IsAny<RedundancyLevel?>(),
-                    It.IsAny<RedundancyStrategy?>(),
-                    It.IsAny<bool?>(),
-                    It.IsAny<string?>(),
-                    It.IsAny<int?>(),
-                    It.IsAny<long?>(),
-                    It.IsAny<string?>(),
-                    It.IsAny<string?>(),
-                    It.IsAny<CancellationToken>()),
-                Times.AtLeastOnce);
+            //only the files of the manifest are read: the preview, and the details since v2
+            SwarmAddress[] expectedReadAddresses = test.ExpectedManifest.SchemaVersion!.Major >= 2 ?
+                [new SwarmAddress(rootHash), new SwarmAddress(rootHash, "details")] :
+                [new SwarmAddress(rootHash)];
+            Assert.Equal(expectedReadAddresses, GetReadAddressesHelper(swarmClientMock));
         }
         
         // Helpers.
@@ -613,6 +621,26 @@ namespace Etherna.Sdk.Tools.Video.Services
             return manifest;
         }
 
+        private static Mock<ISwarmClient> BuildSwarmClientMockHelper(IReadOnlyChunkStore chunkStore)
+        {
+            var swarmClientMock = new Mock<ISwarmClient>();
+            swarmClientMock.Setup(c => c.GetFileAsync(
+                    It.IsAny<SwarmAddress>(),
+                    It.IsAny<bool?>(),
+                    It.IsAny<RedundancyLevel?>(),
+                    It.IsAny<RedundancyStrategy?>(),
+                    It.IsAny<bool?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<int?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns(new InvocationFunc(invocation =>
+                    GetFileResponseHelper((SwarmAddress)invocation.Arguments[0]!, chunkStore)));
+            return swarmClientMock;
+        }
+
         private static async Task<FileResponse> GetFileResponseHelper(
             SwarmAddress address,
             IReadOnlyChunkStore chunkStore) =>
@@ -622,6 +650,12 @@ namespace Etherna.Sdk.Tools.Video.Services
                     ManifestPathResolver.BrowserResolver,
                     chunkStore));
         
+        private static SwarmAddress[] GetReadAddressesHelper(Mock<ISwarmClient> swarmClientMock) =>
+            swarmClientMock.Invocations
+                .Where(i => i.Method.Name == nameof(ISwarmClient.GetFileAsync))
+                .Select(i => (SwarmAddress)i.Arguments[0]!)
+                .ToArray();
+
         private static async Task<SwarmReference> UploadStringFileHelper(
             string strValue,
             IChunkStore chunkStore)

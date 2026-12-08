@@ -13,9 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Sdk.Users.Index.Clients;
-using Etherna.SwarmSdk;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using System;
 using System.Collections.Generic;
 using System.Net;
@@ -133,8 +131,8 @@ namespace Etherna.Sdk.Users.Index.Extensions
         // Helpers.
         private static ServiceProvider BuildServiceProvider(IndexHandler indexHandler)
         {
+            //the index client calls only its index: no Swarm client is registered
             var services = new ServiceCollection();
-            services.AddSingleton(Mock.Of<ISwarmClient>());
             services.AddEthernaUserClients(
                     clientId: "clientId",
                     clientSecret: null,
