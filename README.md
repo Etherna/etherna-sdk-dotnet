@@ -401,6 +401,7 @@ when the application needs them on disk.
 using Etherna.Sdk.Tools.UniversalFiles;
 using Etherna.Sdk.Tools.UniversalFiles.Extensions;
 using Etherna.SwarmSdk.Models;
+using Etherna.SwarmSdk.Stores;
 
 var uFileProvider = new UFileProvider(httpClientFactory)
     .UseSwarmUFiles(swarmClient);   // optional, adds the support to Swarm addresses
@@ -430,6 +431,14 @@ Console.WriteLine(playlistUri.OriginalUri);      // https://example.com/videos/h
 
 // Get any file as a local one: a file that is already local is returned as it is.
 var downloadedFile = await uFileProvider.ToLocalUFileAsync(swarmFile);
+
+// Build a file in one call, with its size and its name. A file on Swarm gets its reference too,
+// when a chunk store is given to resolve it: an upload then knows it as already there.
+var segmentFile = await uFileProvider.BuildLocalFileAsync("videos/hls/720p/0.ts");
+var thumbnailFile = await uFileProvider.BuildSwarmFileAsync(
+    new SwarmAddress(manifestReference, "thumb.jpg"),
+    new SwarmClientChunkStore(swarmClient));
+Console.WriteLine($"{thumbnailFile.FileName}: {thumbnailFile.ByteSize} bytes, {thumbnailFile.SwarmReference}");
 ```
 
 ### Token prices

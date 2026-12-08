@@ -13,12 +13,66 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.SwarmSdk;
+using Etherna.SwarmSdk.Manifest;
+using Etherna.SwarmSdk.Models;
+using Etherna.SwarmSdk.Stores;
 using System;
+using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
 {
     public static class UFileProviderExtension
     {
+        /// <summary>
+        /// Build a file from its uri.
+        /// </summary>
+        /// <param name="fileProvider">The file provider</param>
+        /// <param name="uuri">The uri of the file</param>
+        /// <returns>The file, without a reference on Swarm</returns>
+        public static async Task<FileBase> BuildFileAsync(
+            this IUFileProvider fileProvider,
+            UUri uuri)
+        {
+            ArgumentNullException.ThrowIfNull(fileProvider);
+
+            return await FileBase.BuildFromUFileAsync(fileProvider.BuildNewUFile(uuri)).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Build a file from its uri. When the file is on Swarm too, at the given address, its reference is resolved
+        /// there and set on the file, so that an upload knows it as already on Swarm.
+        /// </summary>
+        /// <param name="fileProvider">The file provider</param>
+        /// <param name="uuri">The uri of the file</param>
+        /// <param name="swarmAddress">The address of the file on Swarm, null when it isn't there</param>
+        /// <param name="chunkStore">The chunk store resolving the reference of the address</param>
+        /// <returns>The file, with its reference on Swarm when it has an address there</returns>
+        public static async Task<FileBase> BuildFileAsync(
+            this IUFileProvider fileProvider,
+            UUri uuri,
+            SwarmAddress? swarmAddress,
+            IReadOnlyChunkStore chunkStore)
+        {
+            var file = await fileProvider.BuildFileAsync(uuri).ConfigureAwait(false);
+            if (swarmAddress is not null)
+                file.SwarmReference = await SwarmAddressResolver.ResolveReferenceAsync(
+                    swarmAddress.Value,
+                    chunkStore).ConfigureAwait(false);
+
+            return file;
+        }
+
+        /// <summary>
+        /// Build a file from its local path.
+        /// </summary>
+        /// <param name="fileProvider">The file provider</param>
+        /// <param name="path">The path of the file, absolute or relative to the current directory</param>
+        /// <returns>The file, without a reference on Swarm</returns>
+        public static Task<FileBase> BuildLocalFileAsync(
+            this IUFileProvider fileProvider,
+            string path) =>
+            fileProvider.BuildFileAsync(new BasicUUri(path, UUriKind.Local));
+
         public static SwarmUFile BuildNewUFile(
             this IUFileProvider fileProvider,
             SwarmUUri uuri)
@@ -26,6 +80,23 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             ArgumentNullException.ThrowIfNull(fileProvider);
             return (SwarmUFile)fileProvider.BuildNewUFile(uuri);
         }
+
+        /// <summary>
+        /// Build a file on Swarm from its address, read through the Swarm files of the provider. When a chunk store
+        /// is given, the reference of the file is resolved and set on it, so that an upload knows it as already
+        /// on Swarm.
+        /// </summary>
+        /// <param name="fileProvider">The file provider, with the Swarm files registered</param>
+        /// <param name="swarmAddress">The address of the file</param>
+        /// <param name="chunkStore">The chunk store resolving the reference of the address</param>
+        /// <returns>The file, with its reference when a chunk store is given</returns>
+        public static Task<FileBase> BuildSwarmFileAsync(
+            this IUFileProvider fileProvider,
+            SwarmAddress swarmAddress,
+            IReadOnlyChunkStore? chunkStore = null) =>
+            chunkStore is null ?
+                fileProvider.BuildFileAsync(new SwarmUUri(swarmAddress)) :
+                fileProvider.BuildFileAsync(new SwarmUUri(swarmAddress), swarmAddress, chunkStore);
 
         public static UFileProvider UseSwarmUFiles(
             this UFileProvider fileProvider,
