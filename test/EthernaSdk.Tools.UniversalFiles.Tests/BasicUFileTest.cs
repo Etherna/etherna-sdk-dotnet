@@ -368,6 +368,27 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             Assert.Equal(OnlineFileCharSet, encoding?.WebName);
         }
 
+        [Theory]
+        [InlineData("https://files.test/videos/master.m3u8?token=abc", "master.m3u8")]
+        [InlineData("https://files.test/videos/video.mp4#t=10", "video.mp4")]
+        [InlineData("https://files.test/videos/?id=12", null)]
+        [InlineData("https://files.test/videos/master.m3u8?next=/hls/0.ts", "master.m3u8")]
+        [InlineData("https://files.test/videos/intro%20%3F.mp4", "intro ?.mp4")]
+        [InlineData("https://files.test/o/videos%2F720p%5Cvideo.mp4?alt=media", "videos%2F720p%5Cvideo.mp4")]
+        public async Task TryGetFileNameAsync_NamesAnOnlineFileAfterTheLastSegmentOfItsPath(
+            string onlineFileUri,
+            string? expectedFileName)
+        {
+            // Setup.
+            var uFile = new BasicUFile(new BasicUUri(onlineFileUri), new Mock<IHttpClientFactory>().Object);
+
+            // Action.
+            var fileName = await uFile.TryGetFileNameAsync();
+
+            // Assert.
+            Assert.Equal(expectedFileName, fileName);
+        }
+
         // Helpers.
         private static IHttpClientFactory BuildHttpClientFactory(Func<HttpResponseMessage> respond) =>
             BuildHttpClientFactory(_ => respond());

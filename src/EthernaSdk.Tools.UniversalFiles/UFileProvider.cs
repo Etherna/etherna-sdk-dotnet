@@ -76,8 +76,13 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
             if (outputUUri is null)
             {
+                // The copy is named after the file, in a directory of its own. The name comes from whoever published
+                // the file, as the metadata of a Swarm file: the characters this system refuses in a file name are
+                // replaced, and a name that would be the directory itself gives a temporary file instead.
                 var fileName = await inputUFile.TryGetFileNameAsync(allowedUriKinds, baseDirectory).ConfigureAwait(false);
-                if (fileName is null)
+                if (fileName is not null)
+                    fileName = string.Join('_', fileName.Split(Path.GetInvalidFileNameChars()));
+                if (fileName is null or "" or "." or "..")
                     outputUUri = new BasicUUri(Path.GetTempFileName(), UUriKind.LocalAbsolute);
                 else
                 {

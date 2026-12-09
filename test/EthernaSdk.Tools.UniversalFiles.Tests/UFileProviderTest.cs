@@ -22,6 +22,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -30,6 +31,31 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 {
     public class UFileProviderTest
     {
+        // Classes.
+        /// <summary>
+        /// A file with the name and the content it is given
+        /// </summary>
+        private sealed class NamedUFile(string? fileName, byte[] content)
+            : UFile(new BasicUUri("https://files.test/file"))
+        {
+            protected override Task<(bool Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> ExistsAsync(
+                UUri absoluteUri) =>
+                throw new NotSupportedException();
+
+            protected override Task<(long Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> GetByteSizeAsync(
+                UUri absoluteUri) =>
+                throw new NotSupportedException();
+
+            protected override Task<(byte[] ByteArray, Encoding? Encoding)> ReadToByteArrayAsync(UUri absoluteUri) =>
+                throw new NotSupportedException();
+
+            protected override Task<(Stream Stream, Encoding? Encoding)> ReadToStreamAsync(UUri absoluteUri) =>
+                Task.FromResult<(Stream, Encoding?)>((new MemoryStream(content), null));
+
+            protected override Task<string?> TryGetFileNameAsync(UUri absoluteUri) =>
+                Task.FromResult(fileName);
+        }
+
         // Tests.
         [Fact]
         public async Task BuildNewUFile_SharesItsLoggerWithSwarmUFiles()
@@ -69,6 +95,30 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             Assert.Equal((LogLevel.Warning, "SwarmFileHeadersRequestFailed"), (logEvent.Level, logEvent.Name));
             Assert.Same(headersFailure, logEvent.Exception);
             Assert.Contains(swarmFileAddress.ToString(), logEvent.Message, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData(".")]
+        [InlineData("..")]
+        public async Task ToLocalUFileAsync_CopiesToATemporaryFileWhenTheNameIsADirectory(string fileName)
+        {
+            // Setup.
+            var uFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object);
+
+            // Action.
+            var localUFile = await uFileProvider.ToLocalUFileAsync(new NamedUFile(fileName, [1, 2, 3]));
+
+            // Assert.
+            var localFilePath = localUFile.FileUri.OriginalUri;
+            try
+            {
+                Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(localFilePath, TestContext.Current.CancellationToken));
+            }
+            finally
+            {
+                File.Delete(localFilePath);
+            }
         }
 
         [Fact]
@@ -116,6 +166,31 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             {
                 File.Delete(localFilePath);
             }
+        }
+
+        [Fact]
+        public async Task ToLocalUFileAsync_ReplacesTheCharactersAFileNameCantHave()
+        {
+            // Setup.
+            var fileName = Path.GetRandomFileName();
+            var uFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object);
+
+            // Action.
+            var localUFile = await uFileProvider.ToLocalUFileAsync(new NamedUFile($"../{fileName}", [1, 2, 3]));
+
+            // Assert.
+            //the copy stays in its own directory
+            var localFilePath = localUFile.FileUri.OriginalUri;
+            try
+            {
+                Assert.Equal($".._{fileName}", Path.GetFileName(localFilePath));
+                Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(localFilePath, TestContext.Current.CancellationToken));
+            }
+            finally
+            {
+                File.Delete(localFilePath);
+            }
+            Directory.Delete(Path.GetDirectoryName(localFilePath)!);
         }
     }
 }
