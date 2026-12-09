@@ -80,13 +80,15 @@ namespace Etherna.Sdk.Tools.Video.Services
                         if (source.Quality is null)
                             throw new InvalidOperationException($"The source {uri} declares no quality");
 
+                        //the width comes from the aspect ratio of the manifest, the one of the widest variant: rounded,
+                        //it is exact for that variant, so the rebuilt video keeps the ratio
                         var height = int.Parse(source.Quality.TrimEnd('p'), CultureInfo.InvariantCulture);
                         variants.Add(new SingleFileVideoVariant(
                             await uFileProvider.BuildSwarmFileAsync(
                                 uri.ToSwarmAddress(manifestReference),
                                 chunkStore).ConfigureAwait(false),
                             height,
-                            (int)(height * manifest.AspectRatio)));
+                            (int)Math.Round(height * manifest.AspectRatio)));
                     }
 
                     //the directory of the encoding is the one of the mp4 sources in the manifest: a new manifest

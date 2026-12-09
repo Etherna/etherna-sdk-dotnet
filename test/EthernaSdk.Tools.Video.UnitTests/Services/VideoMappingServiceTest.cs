@@ -135,6 +135,21 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Fact]
+        public async Task BuildVideoAsync_RebuildsAnMp4EncodingWithTheAspectRatioOfTheManifest()
+        {
+            // Setup.
+            //a resolution whose ratio, as the manifest stores it, gives back a width just below the real one
+            var (manifest, publishedManifest) = await PublishVideoHelper(isHls: false, [(240, 500)]);
+
+            // Action.
+            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+
+            // Assert.
+            Assert.Equal(manifest.AspectRatio, video.AspectRatio);
+            Assert.Equal((240, 500), Assert.Single(video.VideoEncoding.Variants.Select(v => (v.Height, v.Width))));
+        }
+
+        [Fact]
         public async Task BuildVideoAsync_RebuildsTheSubtitles()
         {
             // Setup.
@@ -317,6 +332,41 @@ namespace Etherna.Sdk.Tools.Video.Services
                         new VideoManifestVideoSource("360.mp4", VideoType.Mp4, "360p", 100, [], BuildReferenceHelper(2)))
                 ],
                 manifest.VideoSources);
+        }
+
+        [Fact]
+        public async Task BuildVideoManifest_MapsTheFilesOfAnEncodingOnlineByTheirPathInItsDirectory()
+        {
+            // Setup.
+            //an Hls encoding read online: its directory is an url, as its files
+            FileBase BuildOnlineFileHelper(string url, int referenceSeed) =>
+                new(10, url.Split('/')[^1], uFileProvider.BuildNewUFile(new BasicUUri(url)), BuildReferenceHelper(referenceSeed));
+
+            var video = await BuildVideoHelper(new HlsVideoEncoding(
+                TimeSpan.FromSeconds(12),
+                "https://example.com/videos/",
+                BuildOnlineFileHelper("https://example.com/videos/master.m3u8", 1),
+                [
+                    new HlsVideoVariant(
+                        BuildOnlineFileHelper("https://example.com/videos/720p/playlist.m3u8", 2),
+                        [BuildOnlineFileHelper("https://example.com/videos/720p/0.ts", 3)],
+                        720,
+                        1280)
+                ]));
+
+            // Action.
+            var manifest = videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt);
+
+            // Assert.
+            Assert.Equal(
+                [
+                    new SwarmUri("sources/hls/master.m3u8", UriKind.Relative),
+                    new SwarmUri("sources/hls/720p/playlist.m3u8", UriKind.Relative)
+                ],
+                manifest.VideoSources.Select(s => s.Uri));
+            Assert.Equal(
+                [new SwarmUri("sources/hls/720p/0.ts", UriKind.Relative)],
+                manifest.VideoSources.SelectMany(s => s.Metadata.AdditionalFiles).Select(f => f.Uri));
         }
 
         [Fact]
@@ -633,7 +683,9 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// playlists of an Hls encoding list their real files
         /// </summary>
         /// <returns>The manifest written, with the references of its files, and the one read back</returns>
-        private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishVideoHelper(bool isHls)
+        private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishVideoHelper(
+            bool isHls,
+            (int Height, int Width)[]? resolutions = null)
         {
             async Task<FileBase> BuildSourceFileHelper(string relativePath, string content)
             {
@@ -649,7 +701,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Encoding.
             var encodingDirectory = Path.Combine(directory, "source", "video");
-            (int Height, int Width)[] resolutions = [(720, 1280), (360, 640)];
+            resolutions ??= [(720, 1280), (360, 640)];
             VideoEncodingBase videoEncoding;
             if (isHls)
             {
