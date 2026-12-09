@@ -23,11 +23,26 @@ namespace Etherna.Sdk.Tools.Video.Services
 {
     public interface IVideoManifestService
     {
+        /// <summary>
+        /// Write the chunks of a video manifest into a local directory, ready to be uploaded: its preview and details
+        /// files, and the mantaray manifest listing them with the files of the video, which must have their swarm
+        /// reference.
+        /// </summary>
+        /// <param name="manifest">The video manifest</param>
+        /// <param name="chunksDirectory">The directory of the chunks</param>
+        /// <param name="createDirectory">True to create the directory when it doesn't exist</param>
+        /// <param name="postageStampIssuer">The issuer counting the chunks in the buckets of the postage batch, a new
+        /// one when null</param>
+        /// <param name="compactLevel">The compaction level [0, 65535], 0 for none: the keys tried per chunk to place
+        /// it in the bucket of the issuer with fewer collisions</param>
+        /// <returns>The reference of the manifest</returns>
+        /// <exception cref="System.InvalidOperationException">A file of the manifest has no swarm reference</exception>
         Task<SwarmReference> CreateVideoManifestChunksAsync(
             VideoManifest manifest,
             string chunksDirectory,
             bool createDirectory = true,
-            IPostageStampIssuer? postageStampIssuer = null);
+            IPostageStampIssuer? postageStampIssuer = null,
+            ushort compactLevel = 0);
 
         /// <summary>
         /// Get a published video manifest, reading its files chunk by chunk through the chunk store. It gives what

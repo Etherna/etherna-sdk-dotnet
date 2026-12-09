@@ -394,6 +394,8 @@ instead of being composed chunk by chunk. A read manifest gives what it declares
 reached at their uri in the manifest, their content references are not resolved, and the files they
 lead to (as the segments of an HLS stream) are not looked for. The same service writes a manifest: `CreateVideoManifestChunksAsync` serializes a
 `VideoManifest` into the chunks of a local directory, ready to be uploaded, and returns its reference.
+Given the postage stamp issuer of the upload and a compaction level, it places those chunks in the
+emptier buckets of the batch, so that the batch needs less depth.
 
 ### Publish a video, and rebuild it from its manifest
 
