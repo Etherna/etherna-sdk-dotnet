@@ -127,11 +127,29 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         protected override Task<string?> TryGetFileNameAsync(UUri absoluteUri)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
-            
-            if (absoluteUri.OriginalUri.EndsWith('/') ||
-                absoluteUri.OriginalUri.EndsWith('\\'))
-                return Task.FromResult<string?>(null);
-            return Task.FromResult<string?>(absoluteUri.OriginalUri.Split('/', '\\').Last());
+
+            switch (absoluteUri.UriKind)
+            {
+                case UUriKind.LocalAbsolute:
+                    if (absoluteUri.OriginalUri.EndsWith('/') ||
+                        absoluteUri.OriginalUri.EndsWith('\\'))
+                        return Task.FromResult<string?>(null);
+                    return Task.FromResult<string?>(absoluteUri.OriginalUri.Split('/', '\\').Last());
+
+                case UUriKind.OnlineAbsolute:
+                    // The name is the last segment of the path, unescaped, without the query and the fragment, and a
+                    // path ending with '/' is a directory, which has none. A name is one segment: the separators the
+                    // segment escapes stay escaped.
+                    var lastSegment = new Uri(absoluteUri.OriginalUri, UriKind.Absolute).Segments[^1];
+                    if (lastSegment.EndsWith('/'))
+                        return Task.FromResult<string?>(null);
+                    return Task.FromResult<string?>(Uri.UnescapeDataString(lastSegment)
+                        .Replace("/", "%2F", StringComparison.Ordinal)
+                        .Replace("\\", "%5C", StringComparison.Ordinal));
+
+                default: throw new InvalidOperationException(
+                    "Invalid absolute uri kind. It should be well defined and absolute");
+            }
         }
 
         // Helpers.
