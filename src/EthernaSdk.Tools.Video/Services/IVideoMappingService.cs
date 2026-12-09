@@ -14,16 +14,35 @@
 
 using Etherna.Sdk.Tools.Video.Models;
 using Etherna.SwarmSdk.Models;
+using Etherna.SwarmSdk.Stores;
 using System;
+using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
 {
     /// <summary>
-    /// Maps the video of the domain to the manifest that publishes it. A manifest knows nothing of the domain:
-    /// building it from a video is done here, outside the manifest layer.
+    /// Maps the video of the domain to the manifest that publishes it, and back. A manifest knows nothing of the
+    /// domain: building it from a video, and rebuilding a video from it, are done here, outside the manifest layer.
     /// </summary>
     public interface IVideoMappingService
     {
+        /// <summary>
+        /// Rebuild the video that a published manifest declares, from its entry points. The files stay on Swarm:
+        /// they are read through the file provider, and each one gets its reference, so that publishing the video
+        /// again writes none of them. The master playlist of an Hls encoding leads to its streams, and each stream
+        /// to its segments. The thumbnails take their data from the manifest: no image is decoded.
+        /// </summary>
+        /// <param name="publishedManifest">The published manifest, of schema version 2</param>
+        /// <param name="chunkStore">The chunk store resolving the references of the files</param>
+        /// <returns>The video</returns>
+        /// <exception cref="InvalidOperationException">
+        /// The manifest is not valid, is not of schema version 2, has no thumbnail, or its sources are not the ones
+        /// of a single Hls or Mp4 encoding.
+        /// </exception>
+        Task<Models.Video> BuildVideoAsync(
+            PublishedVideoManifest publishedManifest,
+            IReadOnlyChunkStore chunkStore);
+
         /// <summary>
         /// Build the manifest that publishes a video. Every file of the video must be on Swarm, with its reference.
         /// The manifest declares the entry points of the video, and carries the other files too (the segments of an

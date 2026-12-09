@@ -13,17 +13,133 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Sdk.Tools.UniversalFiles;
+using Etherna.Sdk.Tools.UniversalFiles.Extensions;
 using Etherna.Sdk.Tools.Video.Models;
+using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
+using Etherna.SwarmSdk.Stores;
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
 {
-    public sealed class VideoMappingService : IVideoMappingService
+    public sealed class VideoMappingService(
+        IHlsService hlsService,
+        IUFileProvider uFileProvider)
+        : IVideoMappingService
     {
         // Methods.
+        public async Task<Models.Video> BuildVideoAsync(
+            PublishedVideoManifest publishedManifest,
+            IReadOnlyChunkStore chunkStore)
+        {
+            ArgumentNullException.ThrowIfNull(publishedManifest);
+
+            var manifestReference = publishedManifest.Reference;
+            var manifest = publishedManifest.Manifest ??
+                throw new InvalidOperationException($"The manifest {manifestReference} is not valid");
+            /* A v1 manifest refers its contents directly, and not as files of its own: only the entries of a v2
+             * one are reached at their uri in the manifest. */
+            if (publishedManifest.SchemaVersion?.Major != 2)
+                throw new InvalidOperationException(
+                    $"A video is rebuilt from a manifest of schema version 2, and {manifestReference} declares {publishedManifest.SchemaVersion}");
+            if (manifest.Thumbnail is null)
+                throw new InvalidOperationException($"The manifest {manifestReference} has no thumbnail");
+
+            // Video encoding.
+            VideoEncodingBase videoEncoding;
+            switch (manifest.VideoSources.Select(s => s.Metadata.VideoType).Distinct().ToArray())
+            {
+                case [VideoType.Hls]:
+                {
+                    //the master playlist is the only source without a size
+                    var masterAddress = manifest.VideoSources
+                        .Single(s => s.Metadata.TotalSourceSize == 0)
+                        .Uri.ToSwarmAddress(manifestReference);
+                    var masterFile = await uFileProvider.BuildSwarmFileAsync(masterAddress, chunkStore).ConfigureAwait(false);
+                    var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile).ConfigureAwait(false) ??
+                        throw new InvalidOperationException("Invalid master playlist");
+
+                    videoEncoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
+                        manifest.Duration,
+                        masterFile,
+                        masterAddress,
+                        masterPlaylist,
+                        chunkStore).ConfigureAwait(false);
+                    break;
+                }
+                case [VideoType.Mp4]:
+                {
+                    List<SingleFileVideoVariant> variants = [];
+                    foreach (var (uri, source) in manifest.VideoSources)
+                    {
+                        if (source.Quality is null)
+                            throw new InvalidOperationException($"The source {uri} declares no quality");
+
+                        var height = int.Parse(source.Quality.TrimEnd('p'), CultureInfo.InvariantCulture);
+                        variants.Add(new SingleFileVideoVariant(
+                            await uFileProvider.BuildSwarmFileAsync(
+                                uri.ToSwarmAddress(manifestReference),
+                                chunkStore).ConfigureAwait(false),
+                            height,
+                            (int)(height * manifest.AspectRatio)));
+                    }
+
+                    //the directory of the encoding is the one of the mp4 sources in the manifest: a new manifest
+                    //lists each source at its path relative to it
+                    videoEncoding = new Mp4VideoEncoding(
+                        manifest.Duration,
+                        new SwarmAddress(
+                            manifestReference,
+                            VideoManifestVideoSource.GetManifestVideoSourceBaseDirectory(VideoType.Mp4)).ToString(),
+                        variants.ToArray());
+                    break;
+                }
+                case []: throw new InvalidOperationException($"The manifest {manifestReference} has no video source");
+                case [_]: throw new InvalidOperationException("Unsupported encoding");
+                default: throw new InvalidOperationException("Inconsistent encoding");
+            }
+
+            // Thumbnails.
+            /* The manifest gives the width of each image, and the aspect ratio of the widest one: the height comes
+             * from them. It is exact for the widest image, the one a video takes the ratio of its thumbnails from. */
+            List<ThumbnailFile> thumbnailFiles = [];
+            foreach (var (uri, source) in manifest.Thumbnail.Sources)
+            {
+                var address = uri.ToSwarmAddress(manifestReference);
+                thumbnailFiles.Add(await ThumbnailFile.BuildNewAsync(
+                    uFileProvider.BuildNewUFile(new SwarmUUri(address)),
+                    manifest.Thumbnail.Blurhash,
+                    (int)Math.Round(source.Width / manifest.Thumbnail.AspectRatio),
+                    source.ImageType,
+                    source.Width,
+                    await SwarmAddressResolver.ResolveReferenceAsync(address, chunkStore).ConfigureAwait(false)).ConfigureAwait(false));
+            }
+
+            // Subtitles.
+            List<SubtitleFile> subtitleFiles = [];
+            foreach (var (uri, source) in manifest.CaptionSources)
+            {
+                var address = uri.ToSwarmAddress(manifestReference);
+                subtitleFiles.Add(await SubtitleFile.BuildNewAsync(
+                    uFileProvider.BuildNewUFile(new SwarmUUri(address)),
+                    source.Label,
+                    source.LanguageCode,
+                    await SwarmAddressResolver.ResolveReferenceAsync(address, chunkStore).ConfigureAwait(false)).ConfigureAwait(false));
+            }
+
+            return new Models.Video(
+                manifest.Title,
+                manifest.Description,
+                subtitleFiles.ToArray(),
+                thumbnailFiles.ToArray(),
+                videoEncoding);
+        }
+
         public VideoManifest BuildVideoManifest(
             Models.Video video,
             EthAddress ownerEthAddress,

@@ -52,7 +52,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// <param name="swarmReference">The reference of the file on Swarm, when it is already there</param>
         /// <returns>The thumbnail file</returns>
         public static async Task<ThumbnailFile> BuildNewAsync(
-            BasicUFile uFile,
+            UFile uFile,
             string blurhash,
             int height,
             ImageType imageType,

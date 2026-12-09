@@ -37,7 +37,7 @@ namespace Etherna.Sdk.Tools.Video.Models
 
         // Static builders.
         public static async Task<SubtitleFile> BuildNewAsync(
-            BasicUFile uFile,
+            UFile uFile,
             string label,
             string langaugeCode,
             SwarmReference? swarmReference = null)

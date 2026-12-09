@@ -31,6 +31,7 @@ need, and call it from your .NET application with sign-in and access tokens mana
   - [Search and publish videos on the Index](#search-and-publish-videos-on-the-index)
   - [Service-to-service — internal clients](#service-to-service--internal-clients)
   - [Read a published video manifest](#read-a-published-video-manifest)
+  - [Publish a video, and rebuild it from its manifest](#publish-a-video-and-rebuild-it-from-its-manifest)
   - [Universal files — one API for local, online and Swarm files](#universal-files--one-api-for-local-online-and-swarm-files)
   - [Token prices](#token-prices)
   - [Runnable samples](#runnable-samples)
@@ -64,6 +65,8 @@ need, and call it from your .NET application with sign-in and access tokens mana
 - **Video manifests** — build an Etherna video manifest and write it as Swarm chunks, read a published
   one back with its validation errors (schema versions 1 and 2), parse HLS playlists into video
   encodings and variants.
+- **Video domain** — a video with its encoding, its thumbnails and its subtitles, mapped to the manifest
+  that publishes it, and rebuilt from a published one with every file it leads to.
 - **Universal files** — `UUri` and `UFile` address and read a file through the same API wherever it is
   located: on the local disk, online over HTTP, or on Swarm. An experimental library.
 - **Token prices** — read the BZZ and Ether prices from the Uniswap v3 pools on Ethereum mainnet.
@@ -89,7 +92,7 @@ does:
 | [**Etherna.Sdk.Internal**](https://www.nuget.org/packages/Etherna.Sdk.Internal/) | Service-to-service clients of Etherna Credit and Etherna SSO, authenticated with the client credentials flow. For the Etherna services themselves and their workers. | `Etherna.Sdk.Credit.Common`, `Etherna.Sdk.Sso.Common` |
 | [**Etherna.Sdk.Tools.Tokens**](https://www.nuget.org/packages/Etherna.Sdk.Tools.Tokens/) | Blockchain token utilities built on [Nethereum](https://nethereum.com/): the BZZ and Ether prices read from Uniswap. | — |
 | [**Etherna.Sdk.Tools.UniversalFiles**](https://www.nuget.org/packages/Etherna.Sdk.Tools.UniversalFiles/) | Universal files: one uri and one file abstraction over local, online and Swarm resources. | — |
-| [**Etherna.Sdk.Tools.Video**](https://www.nuget.org/packages/Etherna.Sdk.Tools.Video/) | Etherna video manifests: models, serialization, publishing as Swarm chunks, reading with validation, HLS playlists. | `Etherna.Sdk.Tools.UniversalFiles` |
+| [**Etherna.Sdk.Tools.Video**](https://www.nuget.org/packages/Etherna.Sdk.Tools.Video/) | Etherna video manifests: models, serialization, publishing as Swarm chunks, reading with validation, HLS playlists. The video domain model, mapped to the manifests and back. | `Etherna.Sdk.Tools.UniversalFiles` |
 
 The other five are support packages, brought in transitively by the ones above:
 
@@ -391,6 +394,53 @@ instead of being composed chunk by chunk. A read manifest gives what it declares
 reached at their uri in the manifest, their content references are not resolved, and the files they
 lead to (as the segments of an HLS stream) are not looked for. The same service writes a manifest: `CreateVideoManifestChunksAsync` serializes a
 `VideoManifest` into the chunks of a local directory, ready to be uploaded, and returns its reference.
+
+### Publish a video, and rebuild it from its manifest
+
+A manifest knows nothing of what it publishes. The video itself is a `Video`: its title and its
+description, its encoding with every file, its thumbnails and its subtitles. `VideoMappingService` maps
+it to the manifest that publishes it, and rebuilds it from a published one: from the entry points the
+manifest declares it finds every file again, as the segments of an HLS stream from its playlists.
+
+```csharp
+using Etherna.Sdk.Tools.UniversalFiles;
+using Etherna.Sdk.Tools.UniversalFiles.Extensions;
+using Etherna.Sdk.Tools.Video.Models;
+using Etherna.Sdk.Tools.Video.Services;
+using Etherna.SwarmSdk.Services;
+using Etherna.SwarmSdk.Stores;
+
+var chunkStore = new SwarmClientChunkStore(swarmClient);
+var uFileProvider = new UFileProvider(httpClientFactory).UseSwarmUFiles(swarmClient);
+var videoManifestService = new VideoManifestService(new ChunkService());
+var videoMappingService = new VideoMappingService(new HlsService(uFileProvider), uFileProvider);
+
+// Rebuild the video of a published manifest. Its files stay on Swarm, each one with its reference.
+var published = await videoManifestService.GetPublishedVideoManifestAsync(manifestReference, uFileProvider);
+var video = await videoMappingService.BuildVideoAsync(published, chunkStore);
+foreach (var variant in video.VideoEncoding.Variants)
+    Console.WriteLine($"{variant.QualityLabel}: {variant.TotalByteSize} bytes");
+
+// Publish it again with a new title: every file is already on Swarm, so only the manifest is written.
+var updatedVideo = new Video(
+    "A new title",
+    video.Description,
+    video.SubtitleFiles.ToArray(),
+    video.ThumbnailFiles.ToArray(),
+    video.VideoEncoding);
+var updatedManifest = videoMappingService.BuildVideoManifest(
+    updatedVideo,
+    published.Manifest!.OwnerEthAddress,
+    published.Manifest.CreatedAt,
+    published.Manifest.PersonalDataRaw,
+    updatedAt: DateTimeOffset.UtcNow);
+var updatedManifestReference = await videoManifestService.CreateVideoManifestChunksAsync(updatedManifest, "chunks");
+```
+
+A new video is published the same way, once the chunks of its files are written and each file has its
+`SwarmReference`: `BuildVideoManifest` names the first file that has none. The SDK decodes no image:
+a `ThumbnailFile` is built with the blurhash and the sizes the application reads from it, and a video
+rebuilt from a manifest takes them from the manifest. Only a manifest of schema version 2 is rebuilt.
 
 ### Universal files — one API for local, online and Swarm files
 
