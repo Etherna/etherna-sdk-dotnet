@@ -394,65 +394,53 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         // Tests.
         [Fact]
+        public async Task CreateCompactedVideoManifestChunksAsync()
+        {
+            // Setup.
+            var videoManifestService = new VideoManifestService(new ChunkService());
+            //three buckets out of four already hold a chunk of the batch
+            var stampIssuer = new PostageStampIssuer(
+                PostageBatch.MaxDepthInstance,
+                buckets: new PostageBuckets(Enumerable.Range(0, PostageBuckets.BucketsSize)
+                    .Select(bucketId => bucketId < PostageBuckets.BucketsSize / 4 * 3 ? 1u : 0u)
+                    .ToArray()));
+            var chunkDirectory = Directory.CreateTempSubdirectory();
+
+            // Action.
+            var result = await videoManifestService.CreateVideoManifestChunksAsync(
+                BuildVideoManifestHelper(),
+                chunkDirectory.FullName,
+                postageStampIssuer: stampIssuer,
+                compactLevel: 64);
+
+            // Assert.
+            //every chunk is counted in the issuer, and goes to a bucket still empty
+            Assert.Equal(Directory.GetFiles(chunkDirectory.FullName).Length, stampIssuer.Buckets.TotalChunks);
+            Assert.Equal(1u, stampIssuer.Buckets.MaxBucketCollisions);
+            //the compacted manifest is read as any other
+            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(
+                result,
+                new LocalDirectoryChunkStore(chunkDirectory.FullName));
+            Assert.Empty(publishedManifest.ValidationErrors);
+            Assert.Equal(
+                ("I'm a title", "My description"),
+                (publishedManifest.Manifest!.Title, publishedManifest.Manifest.Description));
+
+            // Cleanup.
+            Directory.Delete(chunkDirectory.FullName, true);
+        }
+
+        [Fact]
         public async Task CreateVideoManifestChunksAsync()
         {
             // Setup.
             var logger = new RecordingLogger<VideoManifestService>();
             var videoManifestService = new VideoManifestService(new ChunkService(), logger);
-            
-            var videoManifest = new VideoManifest(
-                aspectRatio: 0.123f,
-                createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
-                description: "My description",
-                duration: TimeSpan.FromSeconds(42),
-                title: "I'm a title",
-                ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
-                personalData: "my personal data",
-                videoSources:
-                [
-                    new VideoManifestVideoSource(
-                        sourceRelativePath: "master.m3u8",
-                        videoType: VideoType.Hls,
-                        quality: null,
-                        totalSourceSize: 0,
-                        additionalFiles: [],
-                        directContentReference: SwarmReference.PlainZero),
-                    new VideoManifestVideoSource(
-                        sourceRelativePath: "720p/playlist.m3u8",
-                        videoType: VideoType.Hls,
-                        quality: null,
-                        totalSourceSize: 45678,
-                        additionalFiles:
-                        [
-                            new("1.ts", SwarmReference.PlainZero),
-                            new("2.ts", SwarmReference.PlainZero)
-                        ],
-                        directContentReference: SwarmReference.PlainZero)
-                ],
-                thumbnail: new VideoManifestImage(
-                    aspectRatio: 0.123f,
-                    "UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay",
-                    [
-                        new VideoManifestImageSource(
-                            fileName: "720.png",
-                            imageType: ImageType.Png,
-                            width: 720,
-                            directContentReference: SwarmReference.PlainZero)
-                    ]),
-                captionSources:
-                [
-                    new VideoManifestCaptionSource(
-                        "eng",
-                        "en-uk",
-                        "0.ts",
-                        SwarmReference.PlainZero)
-                ],
-                updatedAt: new DateTimeOffset(2024, 07, 12, 12, 01, 08, TimeSpan.Zero));
             var chunkDirectory = Directory.CreateTempSubdirectory();
 
             // Run.
             var result = await videoManifestService.CreateVideoManifestChunksAsync(
-                videoManifest,
+                BuildVideoManifestHelper(),
                 chunkDirectory.FullName);
             
             // Assert.
@@ -640,6 +628,55 @@ namespace Etherna.Sdk.Tools.Video.Services
                     GetFileResponseHelper((SwarmAddress)invocation.Arguments[0]!, chunkStore)));
             return swarmClientMock;
         }
+
+        private static VideoManifest BuildVideoManifestHelper() =>
+            new(aspectRatio: 0.123f,
+                createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
+                description: "My description",
+                duration: TimeSpan.FromSeconds(42),
+                title: "I'm a title",
+                ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
+                personalData: "my personal data",
+                videoSources:
+                [
+                    new VideoManifestVideoSource(
+                        sourceRelativePath: "master.m3u8",
+                        videoType: VideoType.Hls,
+                        quality: null,
+                        totalSourceSize: 0,
+                        additionalFiles: [],
+                        directContentReference: SwarmReference.PlainZero),
+                    new VideoManifestVideoSource(
+                        sourceRelativePath: "720p/playlist.m3u8",
+                        videoType: VideoType.Hls,
+                        quality: null,
+                        totalSourceSize: 45678,
+                        additionalFiles:
+                        [
+                            new("1.ts", SwarmReference.PlainZero),
+                            new("2.ts", SwarmReference.PlainZero)
+                        ],
+                        directContentReference: SwarmReference.PlainZero)
+                ],
+                thumbnail: new VideoManifestImage(
+                    aspectRatio: 0.123f,
+                    "UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay",
+                    [
+                        new VideoManifestImageSource(
+                            fileName: "720.png",
+                            imageType: ImageType.Png,
+                            width: 720,
+                            directContentReference: SwarmReference.PlainZero)
+                    ]),
+                captionSources:
+                [
+                    new VideoManifestCaptionSource(
+                        "eng",
+                        "en-uk",
+                        "0.ts",
+                        SwarmReference.PlainZero)
+                ],
+                updatedAt: new DateTimeOffset(2024, 07, 12, 12, 01, 08, TimeSpan.Zero));
 
         private static async Task<FileResponse> GetFileResponseHelper(
             SwarmAddress address,
