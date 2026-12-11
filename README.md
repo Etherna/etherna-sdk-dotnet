@@ -533,10 +533,8 @@ The user clients bring in the ASP.NET Core shared framework, through the sign-in
 Authentication: an application using them needs the ASP.NET Core runtime where it runs, a console one
 included. The internal clients and the tools need the .NET runtime alone.
 
-Every package but `Etherna.Sdk.Tools.Tokens`, built on Nethereum, is **Native AOT and trim compatible**. An
-application publishing with AOT sees one `IL2104` warning for `M3U8Parser`, the HLS playlist parser of the video
-tools: it works by reflection, and the video tools keep the members it needs. The constraints are documented in
-[doc/NativeAot.md](doc/NativeAot.md).
+Every package but `Etherna.Sdk.Tools.Tokens`, built on Nethereum, is **Native AOT and trim compatible**. The
+constraints are documented in [doc/NativeAot.md](doc/NativeAot.md).
 
 ## Building and testing
 

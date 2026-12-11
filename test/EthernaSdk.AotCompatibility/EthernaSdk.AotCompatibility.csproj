@@ -39,12 +39,10 @@
        Microsoft.Extensions.Caching.Hybrid: its default reflection-based JSON serializer factory, registered by the
        token management of Etherna.Authentication.Native, warns even on the latest version. The tokens are cached
        through Duende's own serializers: Etherna.Authentication, which exempts it the same way, documents the
-       reflection fallback as never exercised.
-       M3U8Parser: the HLS parser reads playlists by reflection over its own types. EthernaSdk.Tools.Video embeds an
-       ILLink descriptor preserving the whole assembly, so the parsing works: the smoke test of Program.cs runs it. -->
+       reflection fallback as never exercised. -->
   <Target Name="ExemptKnownDirtyAssemblies" BeforeTargets="WriteIlcRspFileForCompilation;PrepareForILLink">
     <ItemGroup>
-      <ManagedAssemblyToLink Condition="'%(Filename)' == 'M3U8Parser' Or '%(Filename)' == 'Microsoft.Extensions.Caching.Hybrid'">
+      <ManagedAssemblyToLink Condition="'%(Filename)' == 'Microsoft.Extensions.Caching.Hybrid'">
         <TrimmerSingleWarn>true</TrimmerSingleWarn>
       </ManagedAssemblyToLink>
     </ItemGroup>

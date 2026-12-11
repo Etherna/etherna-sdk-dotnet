@@ -16,7 +16,6 @@ using Etherna.Sdk.Tools.UniversalFiles;
 using Etherna.Sdk.Tools.Video.Models;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
-using M3U8Parser;
 using System;
 using System.Threading.Tasks;
 
@@ -28,7 +27,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             TimeSpan duration,
             FileBase masterFile,
             SwarmAddress? masterSwarmAddress,
-            MasterPlaylist masterPlaylist,
+            HlsMasterPlaylist masterPlaylist,
             IReadOnlyChunkStore chunkStore);
 
         Task<HlsVideoVariant> ParseVideoVariantFromHlsStreamPlaylistFileAsync(
@@ -38,6 +37,6 @@ namespace Etherna.Sdk.Tools.Video.Services
             int width,
             IReadOnlyChunkStore chunkStore);
         
-        Task<MasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(FileBase hlsPlaylist);
+        Task<HlsMasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(FileBase hlsPlaylist);
     }
 }

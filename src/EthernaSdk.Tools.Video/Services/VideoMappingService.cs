@@ -167,11 +167,12 @@ namespace Etherna.Sdk.Tools.Video.Services
                     variant.TotalByteSize,
                     variant switch
                     {
-                        //the segments of an Hls stream are not entry points: they are listed for the mantaray manifest
-                        HlsVideoVariant hlsVariant => hlsVariant.HlsSegmentFiles.Select(segment =>
+                        //the initialization sections and the segments of an Hls stream are not entry points: they are
+                        //listed for the mantaray manifest
+                        HlsVideoVariant hlsVariant => hlsVariant.MediaFiles.Select(mediaFile =>
                                 new VideoManifestVideoSourceAdditionalFile(
-                                    GetManifestRelativePath(video.VideoEncoding, segment),
-                                    GetSwarmReference(segment)))
+                                    GetManifestRelativePath(video.VideoEncoding, mediaFile),
+                                    GetSwarmReference(mediaFile)))
                             .ToArray(),
                         _ => []
                     },

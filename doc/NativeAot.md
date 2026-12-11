@@ -89,11 +89,6 @@ A library can't fix the reflection of the packages it depends on. The probe exem
 (their warnings collapse into a single IL2104 that the probe suppresses), and the exemption holds only while
 the runtime behaviour is proven:
 
-- **M3U8Parser** (HLS playlists, `EthernaSdk.Tools.Video`) reads the tags and attributes of a playlist by
-  reflection over its own types, with no trimming annotation: trimmed, the parsing throws
-  `MissingMethodException`. `EthernaSdk.Tools.Video` embeds `ILLink.Descriptors.xml`, which preserves the whole
-  assembly in every application trimming or AOT-compiling it, and the smoke test parses a playlist in the native
-  binary. An application publishing with AOT still sees one `IL2104` warning for `M3U8Parser`.
 - **Microsoft.Extensions.Caching.Hybrid**, registered by the token management of
   `Etherna.Authentication.Native` under the user clients, warns on its default reflection-based JSON serializer
   factory. It is exempted as `Etherna.Authentication` exempts it, which documents the fallback as never
