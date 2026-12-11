@@ -17,7 +17,6 @@ using Etherna.Sdk.Index.GenClients;
 using Etherna.Sdk.Tools.Video.Models;
 using Etherna.Sdk.Users.Index.Extensions;
 using Etherna.Sdk.Users.Index.Models;
-using Etherna.SwarmSdk.Exceptions;
 using Etherna.SwarmSdk.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -90,7 +89,8 @@ namespace Etherna.Sdk.Users.Index.Clients
         
         public async Task<IndexedVideo[]> GetAllVideosByOwnerAsync(
             string userAddress,
-            Action<IndexedVideo>? onFoundVideo = null)
+            Action<IndexedVideo>? onFoundVideo = null,
+            CancellationToken cancellationToken = default)
         {
             var videos = new List<IndexedVideo>();
             const int maxForPage = 100;
@@ -102,7 +102,8 @@ namespace Etherna.Sdk.Users.Index.Clients
                     userAddress,
                     page is null ? 0 : page.CurrentPage + 1,
                     maxForPage,
-                    onFoundVideo).ConfigureAwait(false);
+                    onFoundVideo,
+                    cancellationToken).ConfigureAwait(false);
                 videos.AddRange(page.Elements);
             } while (page.Elements.Any());
 
@@ -297,16 +298,13 @@ namespace Etherna.Sdk.Users.Index.Clients
 
             List<IndexedVideo> indexedVideos = [];
             foreach (var videoDto in result.Elements ?? [])
-                try
-                {
-                    var indexedVideo = BuildIndexedVideo(videoDto);
-                    indexedVideos.Add(indexedVideo);
+            {
+                var indexedVideo = BuildIndexedVideo(videoDto);
+                indexedVideos.Add(indexedVideo);
 
-                    onFoundVideo?.Invoke(indexedVideo);
-                }
-                catch (SwarmSdkApiException e) when(e.StatusCode == 404)
-                { }
-            
+                onFoundVideo?.Invoke(indexedVideo);
+            }
+
             return new PaginatedResult<IndexedVideo>(
                 indexedVideos,
                 result.TotalElements,
