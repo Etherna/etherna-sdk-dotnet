@@ -22,8 +22,8 @@ using System.Linq;
 namespace Etherna.Sdk.Tools.Video.Serialization
 {
     /// <summary>
-    /// Reads HLS playlists (RFC 8216) as the video tools need them: the variant streams of a master playlist, and the
-    /// files of a media playlist. The other tags are ignored.
+    /// Reads HLS playlists (RFC 8216) as the video tools need them: the variant streams and the renditions of a master
+    /// playlist, and the files of a media playlist. The other tags are ignored.
     /// </summary>
     internal static class HlsPlaylistParser
     {
@@ -34,8 +34,13 @@ namespace Etherna.Sdk.Tools.Video.Serialization
         private const string MapByteRangeAttribute = "BYTERANGE";
         private const string MapTag = "#EXT-X-MAP";
         private const string MapUriAttribute = "URI";
+        private const string RenditionGroupIdAttribute = "GROUP-ID";
+        private const string RenditionTag = "#EXT-X-MEDIA";
+        private const string RenditionTypeAttribute = "TYPE";
+        private const string RenditionUriAttribute = "URI";
         private const string SegmentByteRangeTag = "#EXT-X-BYTERANGE";
         private const string SegmentDurationTag = "#EXTINF";
+        private const string StreamAudioAttribute = "AUDIO";
         private const string StreamResolutionAttribute = "RESOLUTION";
         private const string StreamTag = "#EXT-X-STREAM-INF";
         private const string TagPrefix = "#EXT";
@@ -46,14 +51,15 @@ namespace Etherna.Sdk.Tools.Video.Serialization
         /// the playlist, each file once
         /// </summary>
         /// <param name="playlistText">The text of the playlist</param>
-        /// <returns>The uris of the files, as the playlist lists them</returns>
+        /// <returns>The uris of the files, as the playlist lists them, and whether it lists a segment among them</returns>
         /// <exception cref="FormatException">The text is not a valid playlist</exception>
-        public static IReadOnlyList<string> ParseMediaPlaylistFileUris(string playlistText)
+        public static (IReadOnlyList<string> FileUris, bool HasSegments) ParseMediaPlaylist(string playlistText)
         {
             /* A file is listed once also when the playlist reads it more times: as byte ranges, or as both the
              * initialization section and the segments. A byte range is a part of its file, which is listed whole.
              * The keys are not files of the stream. */
             List<string> fileUris = [];
+            var hasSegments = false;
             HashSet<string> listedFileUris = new(StringComparer.Ordinal);
             int? segmentDurationLineNumber = null;
             foreach (var (number, text) in ReadLines(playlistText))
@@ -65,6 +71,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                         throw new FormatException(
                             $"The playlist has a segment uri without {SegmentDurationTag} before it, at line {number}");
                     segmentDurationLineNumber = null;
+                    hasSegments = true;
                     if (listedFileUris.Add(text))
                         fileUris.Add(text);
                     continue;
@@ -97,7 +104,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 throw new FormatException(
                     $"The playlist has a {SegmentDurationTag} tag without segment uri after it, at line {segmentDurationLineNumber}");
 
-            return fileUris;
+            return (fileUris, hasSegments);
         }
 
         /// <summary>
@@ -111,14 +118,38 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             string playlistText,
             [NotNullWhen(true)] out HlsMasterPlaylist? masterPlaylist)
         {
-            /* The i-frame streams (EXT-X-I-FRAME-STREAM-INF) and the renditions (EXT-X-MEDIA) are not variant
-             * streams, and are not read. */
+            // The i-frame streams (EXT-X-I-FRAME-STREAM-INF) are not variant streams, and are not read.
             var lines = ReadLines(playlistText);
+            List<HlsRenditionInfo> renditions = [];
+            List<(int LineNumber, string GroupId)> streamAudioGroups = [];
             List<HlsStreamInfo> streams = [];
             for (var i = 0; i < lines.Length; i++)
             {
                 var (number, text) = lines[i];
                 var (name, value) = SplitTag(text);
+                if (name == RenditionTag)
+                {
+                    /* A rendition is its type, its group and the uri of its media playlist, which a rendition whose
+                     * media is in the variant streams doesn't have (RFC 8216, 4.3.4.1). */
+                    var renditionAttributes = ParseAttributeList(value, number);
+                    var type = renditionAttributes.GetValueOrDefault(RenditionTypeAttribute) switch
+                    {
+                        "AUDIO" => HlsRenditionType.Audio,
+                        "CLOSED-CAPTIONS" => HlsRenditionType.ClosedCaptions,
+                        "SUBTITLES" => HlsRenditionType.Subtitles,
+                        "VIDEO" => HlsRenditionType.Video,
+                        _ => throw new FormatException(
+                            $"The playlist has a {RenditionTag} tag without a valid {RenditionTypeAttribute}, at line {number}")
+                    };
+                    var groupId = renditionAttributes.GetValueOrDefault(RenditionGroupIdAttribute) ??
+                        throw new FormatException(
+                            $"The playlist has a {RenditionTag} tag without {RenditionGroupIdAttribute}, at line {number}");
+                    renditions.Add(new HlsRenditionInfo(
+                        type,
+                        groupId,
+                        renditionAttributes.GetValueOrDefault(RenditionUriAttribute)));
+                    continue;
+                }
                 if (name != StreamTag)
                     continue;
 
@@ -127,9 +158,14 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     throw new FormatException(
                         $"The playlist has a {StreamTag} tag without uri after it, at line {number}");
 
+                var streamAttributes = ParseAttributeList(value, number);
+                var audioGroupId = streamAttributes.GetValueOrDefault(StreamAudioAttribute);
+                if (audioGroupId is not null)
+                    streamAudioGroups.Add((number, audioGroupId));
+
                 int? width = null;
                 int? height = null;
-                if (ParseAttributeList(value, number).TryGetValue(StreamResolutionAttribute, out var resolution))
+                if (streamAttributes.TryGetValue(StreamResolutionAttribute, out var resolution))
                 {
                     // A resolution is a decimal resolution: width, 'x', height (RFC 8216, 4.2).
                     var sizes = resolution.Split('x');
@@ -142,10 +178,17 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     height = parsedHeight;
                 }
 
-                streams.Add(new HlsStreamInfo(lines[++i].Text, width, height));
+                streams.Add(new HlsStreamInfo(lines[++i].Text, width, height, audioGroupId));
             }
 
-            masterPlaylist = streams.Count > 0 ? new HlsMasterPlaylist(streams.ToArray()) : null;
+            /* The audio group of a variant stream is the one of audio renditions of the playlist, before or after the
+             * stream (RFC 8216, 4.3.4.2). */
+            foreach (var (lineNumber, groupId) in streamAudioGroups)
+                if (!renditions.Any(r => r.Type == HlsRenditionType.Audio && r.GroupId == groupId))
+                    throw new FormatException(
+                        $"The playlist has a {StreamTag} tag of an undeclared audio group, at line {lineNumber}");
+
+            masterPlaylist = streams.Count > 0 ? new HlsMasterPlaylist(streams.ToArray(), renditions.ToArray()) : null;
             return masterPlaylist is not null;
         }
 

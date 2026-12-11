@@ -169,14 +169,21 @@ namespace Etherna.Sdk.Tools.Video.Services
                     {
                         //the initialization sections and the segments of an Hls stream are not entry points: they are
                         //listed for the mantaray manifest
-                        HlsVideoVariant hlsVariant => hlsVariant.MediaFiles.Select(mediaFile =>
-                                new VideoManifestVideoSourceAdditionalFile(
-                                    GetManifestRelativePath(video.VideoEncoding, mediaFile),
-                                    GetSwarmReference(mediaFile)))
-                            .ToArray(),
+                        HlsVideoVariant hlsVariant => GetAdditionalFiles(video.VideoEncoding, hlsVariant.MediaFiles),
                         _ => []
                     },
                     GetSwarmReference(variant.EntryFile)));
+            if (video.VideoEncoding is HlsVideoEncoding hlsEncoding)
+                //an audio rendition is a source after the variants, without quality, that the Dapp recognizes as audio
+                //only by its path, and its files are listed as the ones of a stream
+                videoSources = videoSources.Concat(hlsEncoding.AudioRenditions.Select(audioRendition =>
+                    new VideoManifestVideoSource(
+                        GetManifestRelativePath(video.VideoEncoding, audioRendition.PlaylistFile),
+                        videoType,
+                        null,
+                        audioRendition.TotalByteSize,
+                        GetAdditionalFiles(video.VideoEncoding, audioRendition.MediaFiles),
+                        GetSwarmReference(audioRendition.PlaylistFile))));
             if (video.VideoEncoding.MasterFile is not null)
                 videoSources = videoSources.Prepend(new VideoManifestVideoSource(
                     video.VideoEncoding.MasterFile.FileName,
@@ -222,6 +229,14 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         // Helpers.
+        private static VideoManifestVideoSourceAdditionalFile[] GetAdditionalFiles(
+            VideoEncodingBase videoEncoding,
+            IEnumerable<FileBase> files) =>
+            files.Select(file => new VideoManifestVideoSourceAdditionalFile(
+                    GetManifestRelativePath(videoEncoding, file),
+                    GetSwarmReference(file)))
+                .ToArray();
+
         /// <summary>
         /// Get the path of a file of an encoding in the video manifest: the one relative to the directory of the
         /// encoding, with '/' as separator on every system

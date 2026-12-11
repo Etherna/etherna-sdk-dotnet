@@ -69,12 +69,41 @@ namespace Etherna.Sdk.Tools.Video.Services
                 
                 variants.Add(variant);
             }
-                        
+
+            // Build audio renditions from renditions on master playlist.
+            /* A rendition without uri has its media in the variant streams. The audio is the only media of a rendition
+             * that a video publishes: a rendition with a media of another type would be left out of it. A playlist
+             * that several groups share, as the same audio for the streams of two codecs, is one rendition. */
+            List<HlsAudioRendition> audioRenditions = [];
+            HashSet<string> audioPlaylistUris = new(StringComparer.Ordinal);
+            for (var i = 0; i < masterPlaylist.Renditions.Count; i++)
+            {
+                var rendition = masterPlaylist.Renditions[i];
+                if (rendition.Uri is null)
+                    continue;
+                if (rendition.Type != HlsRenditionType.Audio)
+                    throw new InvalidOperationException(
+                        $"The rendition {i + 1} of the master playlist has a playlist of type {rendition.Type}: only the audio ones are read");
+                if (!audioPlaylistUris.Add(rendition.Uri))
+                    continue;
+
+                // Build rendition playlist file, and the files it lists.
+                var renditionSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, rendition.Uri);
+                var renditionPlaylistFile = await uFileProvider.BuildFileAsync(
+                    CombinePlaylistUri(masterFileDirectory, rendition.Uri),
+                    renditionSwarmAddress,
+                    chunkStore).ConfigureAwait(false);
+                audioRenditions.Add(new HlsAudioRendition(
+                    renditionPlaylistFile,
+                    await BuildMediaFilesAsync(renditionPlaylistFile, renditionSwarmAddress, chunkStore).ConfigureAwait(false)));
+            }
+
             return new HlsVideoEncoding(
                 duration,
                 masterFileDirectory.OriginalUri,
                 masterFile,
-                variants.ToArray());
+                variants.ToArray(),
+                audioRenditions.ToArray());
         }
 
         public async Task<HlsVideoVariant> ParseVideoVariantFromHlsStreamPlaylistFileAsync(
@@ -86,27 +115,9 @@ namespace Etherna.Sdk.Tools.Video.Services
         {
             ArgumentNullException.ThrowIfNull(streamPlaylistFile);
 
-            // Get stream playlist directory.
-            var streamPlaylistDirectory = GetPlaylistDirectory(streamPlaylistFile.UUri);
-
-            // Parse segments.
-            var segmentUris = HlsPlaylistParser.ParseMediaPlaylistFileUris(
-                await streamPlaylistFile.ReadToStringAsync().ConfigureAwait(false));
-            if (segmentUris.Count == 0)
-                throw new InvalidOperationException("The stream playlist lists no segment");
-            List<FileBase> segmentFiles = [];
-            foreach (var segmentUri in segmentUris)
-            {
-                // Build segment file.
-                segmentFiles.Add(await uFileProvider.BuildFileAsync(
-                    CombinePlaylistUri(streamPlaylistDirectory, segmentUri),
-                    CombinePlaylistAddress(streamPlaylistSwarmAddress, segmentUri),
-                    chunkStore).ConfigureAwait(false));
-            }
-
             return new HlsVideoVariant(
                 streamPlaylistFile,
-                segmentFiles.ToArray(),
+                await BuildMediaFilesAsync(streamPlaylistFile, streamPlaylistSwarmAddress, chunkStore).ConfigureAwait(false),
                 height,
                 width);
         }
@@ -124,6 +135,29 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         // Helpers.
+        /// <summary>
+        /// Build the files a media playlist lists: its media initialization sections and its segments, in its order
+        /// </summary>
+        private async Task<FileBase[]> BuildMediaFilesAsync(
+            FileBase playlistFile,
+            SwarmAddress? playlistSwarmAddress,
+            IReadOnlyChunkStore chunkStore)
+        {
+            var playlistDirectory = GetPlaylistDirectory(playlistFile.UUri);
+            var (fileUris, hasSegments) = HlsPlaylistParser.ParseMediaPlaylist(
+                await playlistFile.ReadToStringAsync().ConfigureAwait(false));
+            if (!hasSegments)
+                throw new InvalidOperationException("The media playlist lists no segment");
+
+            List<FileBase> files = [];
+            foreach (var fileUri in fileUris)
+                files.Add(await uFileProvider.BuildFileAsync(
+                    CombinePlaylistUri(playlistDirectory, fileUri),
+                    CombinePlaylistAddress(playlistSwarmAddress, fileUri),
+                    chunkStore).ConfigureAwait(false));
+            return files.ToArray();
+        }
+
         // The uris in a playlist are relative to the playlist (RFC 8216, 4.1): a relative one is appended to the
         // directory of the playlist, an absolute one is kept. A playlist that isn't on Swarm has no address, and
         // neither have the files it lists.

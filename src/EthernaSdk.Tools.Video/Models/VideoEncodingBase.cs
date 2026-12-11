@@ -43,7 +43,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         public TimeSpan Duration { get; }
         public string? EncodingDirectoryPath { get; }
         public FileBase? MasterFile { get; }
-        public long TotalByteSize => (MasterFile?.ByteSize ?? 0) + Variants.Sum(v => v.TotalByteSize);
+        public virtual long TotalByteSize => (MasterFile?.ByteSize ?? 0) + Variants.Sum(v => v.TotalByteSize);
         public IReadOnlyCollection<VideoVariantBase> Variants { get; }
     }
 }

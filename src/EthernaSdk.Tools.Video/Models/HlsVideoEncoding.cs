@@ -14,6 +14,7 @@
 
 using Etherna.Sdk.Tools.UniversalFiles;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Etherna.Sdk.Tools.Video.Models
@@ -22,6 +23,17 @@ namespace Etherna.Sdk.Tools.Video.Models
         TimeSpan duration,
         string? encodingDirectoryPath,
         FileBase? masterFile,
-        HlsVideoVariant[] variants)
-        : VideoEncodingBase(duration, encodingDirectoryPath, masterFile, variants.Cast<VideoVariantBase>().ToArray());
+        HlsVideoVariant[] variants,
+        HlsAudioRendition[] audioRenditions)
+        : VideoEncodingBase(duration, encodingDirectoryPath, masterFile, variants.Cast<VideoVariantBase>().ToArray())
+    {
+        // Properties.
+        /// <summary>
+        /// The audio renditions of the master playlist that have a playlist of their own, with the audio the variants
+        /// share
+        /// </summary>
+        public IReadOnlyCollection<HlsAudioRendition> AudioRenditions { get; } = Array.AsReadOnly(audioRenditions);
+
+        public override long TotalByteSize => base.TotalByteSize + AudioRenditions.Sum(r => r.TotalByteSize);
+    }
 }

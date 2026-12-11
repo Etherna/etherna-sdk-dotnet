@@ -17,7 +17,8 @@ using System.Diagnostics.CodeAnalysis;
 namespace Etherna.Sdk.Tools.Video.Models
 {
     /// <summary>
-    /// A variant stream of an HLS master playlist: its playlist, and the resolution it declares.
+    /// A variant stream of an HLS master playlist: its playlist, the resolution it declares, and the group of the
+    /// audio renditions it plays with.
     /// </summary>
     public sealed class HlsStreamInfo
     {
@@ -25,14 +26,21 @@ namespace Etherna.Sdk.Tools.Video.Models
         internal HlsStreamInfo(
             string uri,
             int? width,
-            int? height)
+            int? height,
+            string? audioGroupId)
         {
+            AudioGroupId = audioGroupId;
             Height = height;
             Uri = uri;
             Width = width;
         }
 
         // Properties.
+        /// <summary>
+        /// The group of the audio renditions of the stream, null when it names none and so has its audio inside
+        /// </summary>
+        public string? AudioGroupId { get; }
+
         /// <summary>
         /// The height of the resolution, null when the stream declares none
         /// </summary>

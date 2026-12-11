@@ -64,7 +64,7 @@ need, and call it from your .NET application with sign-in and access tokens mana
   No ASP.NET dependency: usable by any kind of host.
 - **Video manifests** — build an Etherna video manifest and write it as Swarm chunks, read a published
   one back with its validation errors (schema versions 1 and 2), parse HLS playlists into video
-  encodings and variants.
+  encodings, with their variants and the audio renditions they share.
 - **Video domain** — a video with its encoding, its thumbnails and its subtitles, mapped to the manifest
   that publishes it, and rebuilt from a published one with every file it leads to.
 - **Universal files** — `UUri` and `UFile` address and read a file through the same API wherever it is
