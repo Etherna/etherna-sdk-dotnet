@@ -70,9 +70,18 @@ namespace Etherna.Sdk.Users.Index.Clients
         /// <exception cref="EthernaIndexApiException">A server side error occurred.</exception>
         Task DeleteOwnedCommentAsync(string commentId, CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Get every video uploaded by an user, reading all the pages.
+        /// </summary>
+        /// <param name="userAddress">Address of user</param>
+        /// <param name="onFoundVideo">Invoked with each video, as soon as its page is read</param>
+        /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <returns>List of user's videos</returns>
+        /// <exception cref="EthernaIndexApiException">A server side error occurred.</exception>
         Task<IndexedVideo[]> GetAllVideosByOwnerAsync(
             string userAddress,
-            Action<IndexedVideo>? onFoundVideo = null);
+            Action<IndexedVideo>? onFoundVideo = null,
+            CancellationToken cancellationToken = default);
         
         /// <summary>
         /// Get bulk validation info by multiple video ids.
@@ -182,6 +191,7 @@ namespace Etherna.Sdk.Users.Index.Clients
         /// <param name="userAddress">Address of user</param>
         /// <param name="page">Current page of results</param>
         /// <param name="take">Number of items to retrieve. Max 100</param>
+        /// <param name="onFoundVideo">Invoked with each video of the page, in the order of the index</param>
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <returns>List of user's videos</returns>
         /// <exception cref="EthernaIndexApiException">A server side error occurred.</exception>
