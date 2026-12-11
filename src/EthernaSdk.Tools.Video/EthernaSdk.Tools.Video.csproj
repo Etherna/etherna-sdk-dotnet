@@ -31,7 +31,6 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="M3U8Parser" Version="3.0.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -43,10 +42,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\EthernaSdk.Tools.UniversalFiles\EthernaSdk.Tools.UniversalFiles.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <EmbeddedResource Include="ILLink.Descriptors.xml" LogicalName="ILLink.Descriptors.xml" />
   </ItemGroup>
 
 </Project>

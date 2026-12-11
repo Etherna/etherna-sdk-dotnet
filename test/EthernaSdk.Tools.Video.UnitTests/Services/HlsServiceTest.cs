@@ -1,14 +1,14 @@
 // Copyright 2020-present Etherna SA
 // This file is part of Etherna SDK .Net.
-// 
+//
 // Etherna SDK .Net is free software: you can redistribute it and/or modify it under the terms of the
 // GNU Lesser General Public License as published by the Free Software Foundation,
 // either version 3 of the License, or (at your option) any later version.
-// 
+//
 // Etherna SDK .Net is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
 // without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 // See the GNU Lesser General Public License for more details.
-// 
+//
 // You should have received a copy of the GNU Lesser General Public License along with Etherna SDK .Net.
 // If not, see <https://www.gnu.org/licenses/>.
 
@@ -21,7 +21,6 @@ using Etherna.SwarmSdk.Hashing.Postage;
 using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
-using M3U8Parser;
 using Moq;
 using System;
 using System.Collections.Generic;
@@ -61,7 +60,96 @@ namespace Etherna.Sdk.Tools.Video.Services
             #EXT-X-ENDLIST
             """;
 
+        //the output of FFmpeg 9.1 with -hls_segment_type fmp4: two AV1 variants, and an H.264 one at the height of the
+        //lower, each stream with its initialization section beside its segments. The files follow the order of the
+        //encoding: the master playlist, then each stream playlist with the files it lists
+        private static readonly (string Path, string Content)[] FFmpegFmp4EncodingFiles =
+        [
+            ("master.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-STREAM-INF:BANDWIDTH=3284778,AVERAGE-BANDWIDTH=3237578,RESOLUTION=1280x720,CODECS="av01.0.05M.08,mp4a.40.2"
+                720p/playlist.m3u8
+
+                #EXT-X-STREAM-INF:BANDWIDTH=518349,AVERAGE-BANDWIDTH=443092,RESOLUTION=640x360,CODECS="av01.0.01M.08,mp4a.40.2"
+                360p/playlist.m3u8
+
+                #EXT-X-STREAM-INF:BANDWIDTH=461108,AVERAGE-BANDWIDTH=461108,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2"
+                360p-avc1/playlist.m3u8
+
+
+                """),
+            ("720p/playlist.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-TARGETDURATION:5
+                #EXT-X-MEDIA-SEQUENCE:0
+                #EXT-X-PLAYLIST-TYPE:VOD
+                #EXT-X-MAP:URI="init_0.mp4"
+                #EXTINF:5.366667,
+                0.m4s
+                #EXTINF:0.633333,
+                1.m4s
+                #EXT-X-ENDLIST
+
+                """),
+            ("720p/init_0.mp4", "initialization section of 720p"),
+            ("720p/0.m4s", "segment 0 of 720p, the longer"),
+            ("720p/1.m4s", "segment 1 of 720p"),
+            ("360p/playlist.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-TARGETDURATION:5
+                #EXT-X-MEDIA-SEQUENCE:0
+                #EXT-X-PLAYLIST-TYPE:VOD
+                #EXT-X-MAP:URI="init_1.mp4"
+                #EXTINF:5.366667,
+                0.m4s
+                #EXTINF:0.633333,
+                1.m4s
+                #EXT-X-ENDLIST
+
+                """),
+            ("360p/init_1.mp4", "initialization section of 360p"),
+            ("360p/0.m4s", "segment 0 of 360p"),
+            ("360p/1.m4s", "segment 1 of 360p, the shorter one"),
+            ("360p-avc1/playlist.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-TARGETDURATION:6
+                #EXT-X-MEDIA-SEQUENCE:0
+                #EXT-X-PLAYLIST-TYPE:VOD
+                #EXT-X-MAP:URI="init_2.mp4"
+                #EXTINF:6.000000,
+                0.m4s
+                #EXT-X-ENDLIST
+
+                """),
+            ("360p-avc1/init_2.mp4", "initialization section of 360p in H.264"),
+            ("360p-avc1/0.m4s", "segment 0 of 360p in H.264")
+        ];
+
         // Classes.
+        public class ParseMasterPlaylistTestElement(
+            string masterPlaylistText,
+            (string Uri, int Width, int Height)[] expectedStreams)
+        {
+            public string MasterPlaylistText { get; } = masterPlaylistText;
+            public (string Uri, int Width, int Height)[] ExpectedStreams { get; } = expectedStreams;
+        }
+
+        public class ParseStreamPlaylistTestElement(
+            string streamPlaylistText,
+            string[] expectedFiles)
+        {
+            public string StreamPlaylistText { get; } = streamPlaylistText;
+            public string[] ExpectedFiles { get; } = expectedFiles;
+        }
+
         private sealed class StubHttpMessageHandler(IReadOnlyDictionary<string, string> files)
             : HttpMessageHandler
         {
@@ -73,6 +161,352 @@ namespace Etherna.Sdk.Tools.Video.Services
                     new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request });
         }
 
+        // Data.
+        public static IEnumerable<object[]> ParseMasterPlaylistTests
+        {
+            get
+            {
+                var tests = new List<ParseMasterPlaylistTestElement>
+                {
+                    //several streams, in document order
+                    new("""
+                        #EXTM3U
+                        #EXT-X-VERSION:3
+                        #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360
+                        360p/playlist.m3u8
+                        #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080
+                        1080p/playlist.m3u8
+                        #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+                        720p/playlist.m3u8
+                        """,
+                        [("360p/playlist.m3u8", 640, 360), ("1080p/playlist.m3u8", 1920, 1080), ("720p/playlist.m3u8", 1280, 720)]),
+
+                    //attributes in any order
+                    new("""
+                        #EXTM3U
+                        #EXT-X-STREAM-INF:RESOLUTION=1280x720,BANDWIDTH=2149280
+                        720p/playlist.m3u8
+                        #EXT-X-STREAM-INF:BANDWIDTH=1000000,FRAME-RATE=30.000,RESOLUTION=640x360
+                        360p/playlist.m3u8
+                        """,
+                        [("720p/playlist.m3u8", 1280, 720), ("360p/playlist.m3u8", 640, 360)]),
+
+                    //a repeated attribute, of which the first is read
+                    new("""
+                        #EXTM3U
+                        #EXT-X-STREAM-INF:RESOLUTION=1280x720,BANDWIDTH=2149280,RESOLUTION=640x360
+                        720p/playlist.m3u8
+                        """,
+                        [("720p/playlist.m3u8", 1280, 720)]),
+
+                    //quoted values containing commas, before the resolution
+                    new("""
+                        #EXTM3U
+                        #EXT-X-STREAM-INF:BANDWIDTH=2149280,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720
+                        720p/playlist.m3u8
+                        """,
+                        [("720p/playlist.m3u8", 1280, 720)]),
+
+                    //unknown attributes and unknown tags are ignored
+                    new("""
+                        #EXTM3U
+                        #EXT-X-INDEPENDENT-SEGMENTS
+                        #EXT-X-SESSION-DATA:DATA-ID="com.example.title",VALUE="A title, with a comma"
+                        #EXT-X-FUTURE-TAG:FUTURE-ATTRIBUTE=1
+                        #EXT-X-STREAM-INF:BANDWIDTH=2149280,X-CUSTOM="a,b=c",HDCP-LEVEL=NONE,RESOLUTION=1280x720,SCORE=1.5
+                        720p/playlist.m3u8
+                        """,
+                        [("720p/playlist.m3u8", 1280, 720)]),
+
+                    //blank lines, comment lines and CRLF line endings
+                    new(string.Join(
+                            "\r\n",
+                            "#EXTM3U",
+                            "",
+                            "# a comment",
+                            "#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720",
+                            "720p/playlist.m3u8",
+                            "",
+                            "# a comment",
+                            "#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360",
+                            "360p/playlist.m3u8",
+                            ""),
+                        [("720p/playlist.m3u8", 1280, 720), ("360p/playlist.m3u8", 640, 360)]),
+
+                    //blank lines and comment lines between a tag and its uri
+                    new("""
+                        #EXTM3U
+                        #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+
+                        720p/playlist.m3u8
+                        #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360
+                        # a comment
+                        360p/playlist.m3u8
+                        """,
+                        [("720p/playlist.m3u8", 1280, 720), ("360p/playlist.m3u8", 640, 360)]),
+
+                    //leading and trailing whitespace
+                    new(string.Join(
+                            "\n",
+                            " #EXTM3U ",
+                            "  #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\t",
+                            "\t720p/playlist.m3u8  "),
+                        [("720p/playlist.m3u8", 1280, 720)]),
+
+                    //a byte order mark before the header
+                    new("\uFEFF" + MasterPlaylistText,
+                        [("720p/playlist.m3u8", 1280, 720), ("360p/playlist.m3u8", 640, 360)]),
+
+                    //relative uris with subdirectories
+                    new("""
+                        #EXTM3U
+                        #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+                        streams/hd/720p.m3u8
+                        """,
+                        [("streams/hd/720p.m3u8", 1280, 720)]),
+
+                    //the i-frame streams are not variants of the video
+                    new("""
+                        #EXTM3U
+                        #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+                        720p/playlist.m3u8
+                        #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,RESOLUTION=1280x720,URI="720p/iframes.m3u8"
+                        """,
+                        [("720p/playlist.m3u8", 1280, 720)]),
+
+                    //the renditions are not read
+                    new("""
+                        #EXTM3U
+                        #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",DEFAULT=YES,URI="audio/en.m3u8"
+                        #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",URI="subs/en.m3u8"
+                        #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,AUDIO="audio",SUBTITLES="subs"
+                        720p/playlist.m3u8
+                        """,
+                        [("720p/playlist.m3u8", 1280, 720)])
+                };
+
+                return tests.Select(t => new object[] { t });
+            }
+        }
+
+        public static IEnumerable<object[]> ParseStreamPlaylistTests
+        {
+            get
+            {
+                var tests = new List<ParseStreamPlaylistTestElement>
+                {
+                    //segments in order, with and without title
+                    new("""
+                        #EXTM3U
+                        #EXT-X-TARGETDURATION:10
+                        #EXTINF:9.009,The first segment
+                        z.ts
+                        #EXTINF:9.009,
+                        a.ts
+                        #EXTINF:3,
+                        m.ts
+                        #EXT-X-ENDLIST
+                        """,
+                        ["z.ts", "a.ts", "m.ts"]),
+
+                    //relative uris with subdirectories
+                    new("""
+                        #EXTM3U
+                        #EXT-X-TARGETDURATION:10
+                        #EXTINF:9.009,
+                        segments/0.ts
+                        #EXTINF:3.003,
+                        segments/1.ts
+                        #EXT-X-ENDLIST
+                        """,
+                        ["segments/0.ts", "segments/1.ts"]),
+
+                    //byte ranges of a single file, which is listed once (FFmpeg with -hls_flags single_file)
+                    new("""
+                        #EXTM3U
+                        #EXT-X-VERSION:4
+                        #EXT-X-TARGETDURATION:8
+                        #EXT-X-MEDIA-SEQUENCE:0
+                        #EXT-X-PLAYLIST-TYPE:VOD
+                        #EXTINF:8.333333,
+                        #EXT-X-BYTERANGE:3443596@0
+                        playlist.ts
+                        #EXTINF:5.666667,
+                        #EXT-X-BYTERANGE:2302248@3443596
+                        playlist.ts
+                        #EXT-X-ENDLIST
+                        """,
+                        ["playlist.ts"]),
+
+                    //discontinuities
+                    new("""
+                        #EXTM3U
+                        #EXT-X-TARGETDURATION:10
+                        #EXTINF:9.009,
+                        0.ts
+                        #EXT-X-DISCONTINUITY
+                        #EXTINF:9.009,
+                        ad/0.ts
+                        #EXT-X-DISCONTINUITY
+                        #EXTINF:3.003,
+                        1.ts
+                        #EXT-X-ENDLIST
+                        """,
+                        ["0.ts", "ad/0.ts", "1.ts"]),
+
+                    //a key on every segment (FFmpeg with -hls_key_info_file): every segment is listed, the key is not
+                    //a file of the stream
+                    new("""
+                        #EXTM3U
+                        #EXT-X-VERSION:3
+                        #EXT-X-TARGETDURATION:8
+                        #EXT-X-MEDIA-SEQUENCE:0
+                        #EXT-X-PLAYLIST-TYPE:VOD
+                        #EXT-X-KEY:METHOD=AES-128,URI="k.key",IV=0x00000000000000000000000000000000
+                        #EXTINF:8.333333,
+                        playlist0.ts
+                        #EXT-X-KEY:METHOD=AES-128,URI="k.key",IV=0x00000000000000000000000000000001
+                        #EXTINF:5.666667,
+                        playlist1.ts
+                        #EXT-X-ENDLIST
+                        """,
+                        ["playlist0.ts", "playlist1.ts"]),
+
+                    //key rotation, with several segments for each key
+                    new("""
+                        #EXTM3U
+                        #EXT-X-TARGETDURATION:10
+                        #EXTINF:9.009,
+                        0.ts
+                        #EXT-X-KEY:METHOD=AES-128,URI="keys/1.key"
+                        #EXTINF:9.009,
+                        1.ts
+                        #EXTINF:9.009,
+                        2.ts
+                        #EXT-X-KEY:METHOD=AES-128,URI="keys/2.key"
+                        #EXTINF:9.009,
+                        3.ts
+                        #EXT-X-KEY:METHOD=NONE
+                        #EXTINF:3.003,
+                        4.ts
+                        #EXT-X-ENDLIST
+                        """,
+                        ["0.ts", "1.ts", "2.ts", "3.ts", "4.ts"]),
+
+                    //a media initialization section, listed before the segments (FFmpeg with -hls_segment_type fmp4)
+                    new("""
+                        #EXTM3U
+                        #EXT-X-VERSION:7
+                        #EXT-X-TARGETDURATION:8
+                        #EXT-X-MEDIA-SEQUENCE:0
+                        #EXT-X-PLAYLIST-TYPE:VOD
+                        #EXT-X-MAP:URI="init.mp4"
+                        #EXTINF:8.333333,
+                        playlist0.m4s
+                        #EXTINF:5.666667,
+                        playlist1.m4s
+                        #EXT-X-ENDLIST
+                        """,
+                        ["init.mp4", "playlist0.m4s", "playlist1.m4s"]),
+
+                    //media initialization sections in the file of the segments, and changing at the discontinuities
+                    new("""
+                        #EXTM3U
+                        #EXT-X-VERSION:7
+                        #EXT-X-TARGETDURATION:10
+                        #EXT-X-MAP:URI="main.mp4",BYTERANGE="720@0"
+                        #EXTINF:9.009,
+                        #EXT-X-BYTERANGE:1000@720
+                        main.mp4
+                        #EXT-X-DISCONTINUITY
+                        #EXT-X-MAP:URI="ad/init.mp4"
+                        #EXTINF:3.003,
+                        ad/0.m4s
+                        #EXT-X-DISCONTINUITY
+                        #EXT-X-MAP:URI="main.mp4",BYTERANGE="720@0"
+                        #EXTINF:9.009,
+                        #EXT-X-BYTERANGE:1000@1720
+                        main.mp4
+                        #EXT-X-ENDLIST
+                        """,
+                        ["main.mp4", "ad/init.mp4", "ad/0.m4s"]),
+
+                    //byte ranges without offset: the one of an initialization section, and the one of a segment that
+                    //follows the previous in its file
+                    new("""
+                        #EXTM3U
+                        #EXT-X-VERSION:7
+                        #EXT-X-TARGETDURATION:10
+                        #EXT-X-MAP:URI="init.mp4",BYTERANGE="720"
+                        #EXTINF:9.009,
+                        #EXT-X-BYTERANGE:1000@0
+                        main.m4s
+                        #EXTINF:3.003,
+                        #EXT-X-BYTERANGE:500
+                        main.m4s
+                        #EXT-X-ENDLIST
+                        """,
+                        ["init.mp4", "main.m4s"]),
+
+                    //program date and time, before a segment and between its duration and its uri
+                    new("""
+                        #EXTM3U
+                        #EXT-X-TARGETDURATION:10
+                        #EXT-X-PROGRAM-DATE-TIME:2026-12-09T10:00:00.000Z
+                        #EXTINF:9.009,
+                        0.ts
+                        #EXTINF:3.003,
+                        #EXT-X-PROGRAM-DATE-TIME:2026-12-09T10:00:09.009Z
+                        1.ts
+                        #EXT-X-ENDLIST
+                        """,
+                        ["0.ts", "1.ts"]),
+
+                    //without end list
+                    new("""
+                        #EXTM3U
+                        #EXT-X-TARGETDURATION:10
+                        #EXTINF:9.009,
+                        0.ts
+                        """,
+                        ["0.ts"]),
+
+                    //blank lines, comment lines and CRLF line endings
+                    new(string.Join(
+                            "\r\n",
+                            "#EXTM3U",
+                            "",
+                            "# a comment",
+                            "#EXT-X-TARGETDURATION:10",
+                            "#EXTINF:9.009,",
+                            "# a comment between the duration and the uri",
+                            "",
+                            "0.ts",
+                            "",
+                            "#EXTINF:3.003,",
+                            "1.ts",
+                            "#EXT-X-ENDLIST",
+                            ""),
+                        ["0.ts", "1.ts"]),
+
+                    //leading and trailing whitespace
+                    new(string.Join(
+                            "\n",
+                            " #EXTM3U ",
+                            "  #EXTINF:9.009,\t",
+                            "\t0.ts  ",
+                            " #EXT-X-ENDLIST"),
+                        ["0.ts"]),
+
+                    //a byte order mark before the header
+                    new("\uFEFF" + MediaPlaylistText,
+                        ["segment0.ts", "segment1.ts"])
+                };
+
+                return tests.Select(t => new object[] { t });
+            }
+        }
+
         // Fields.
         private readonly string directory = Directory.CreateTempSubdirectory("hls-service-test-").FullName;
         private readonly UFileProvider uFileProvider = new(new Mock<IHttpClientFactory>().Object);
@@ -82,38 +516,133 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         // Tests.
         [Fact]
-        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsTheStreamsOfALocalMasterPlaylist()
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsAnEncodingOfFFmpeg()
         {
             // Setup.
-            var hlsService = new HlsService(uFileProvider);
-            var masterFile = await BuildPlaylistFileHelper("master.m3u8", MasterPlaylistText);
-            foreach (var quality in new[] { "720p", "360p" })
+            //the output of FFmpeg 9.1 with the arguments of etherna-video-importer: two variants with their audio
+            foreach (var stream in new[] { "720p", "360p" })
             {
-                Directory.CreateDirectory(Path.Combine(directory, quality));
-                await BuildPlaylistFileHelper(Path.Combine(quality, "playlist.m3u8"), MediaPlaylistText);
-                await File.WriteAllBytesAsync(
-                    Path.Combine(directory, quality, "segment0.ts"),
-                    new byte[100],
-                    TestContext.Current.CancellationToken);
-                await File.WriteAllBytesAsync(
-                    Path.Combine(directory, quality, "segment1.ts"),
-                    new byte[50],
-                    TestContext.Current.CancellationToken);
+                await WriteFileHelper(
+                    $"{stream}/playlist.m3u8",
+                    """
+                    #EXTM3U
+                    #EXT-X-VERSION:3
+                    #EXT-X-TARGETDURATION:8
+                    #EXT-X-MEDIA-SEQUENCE:0
+                    #EXT-X-PLAYLIST-TYPE:VOD
+                    #EXTINF:8.333333,
+                    0.ts
+                    #EXTINF:5.666667,
+                    1.ts
+                    #EXT-X-ENDLIST
+
+                    """);
+                await WriteFileHelper($"{stream}/0.ts", "segment0");
+                await WriteFileHelper($"{stream}/1.ts", "segment1");
             }
 
             // Action.
-            var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-                TimeSpan.FromSeconds(12),
-                masterFile,
-                null,
-                MasterPlaylist.LoadFromText(MasterPlaylistText),
-                new MemoryChunkStore());
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-VERSION:3
+                #EXT-X-STREAM-INF:BANDWIDTH=2299856,AVERAGE-BANDWIDTH=2204326,RESOLUTION=1280x720,CODECS="avc1.42c01f,mp4a.40.2"
+                720p/playlist.m3u8
+
+                #EXT-X-STREAM-INF:BANDWIDTH=734734,AVERAGE-BANDWIDTH=717193,RESOLUTION=640x360,CODECS="avc1.42c01e,mp4a.40.2"
+                360p/playlist.m3u8
+
+
+                """);
 
             // Assert.
-            Assert.Collection(
-                encoding.Variants,
-                variant => Assert.Equal((720, 1280, 2), (variant.Height, variant.Width, ((HlsVideoVariant)variant).HlsSegmentFiles.Count)),
-                variant => Assert.Equal((360, 640, 2), (variant.Height, variant.Width, ((HlsVideoVariant)variant).HlsSegmentFiles.Count)));
+            Assert.Equal(
+                [("720p/playlist.m3u8", 1280, 720), ("360p/playlist.m3u8", 640, 360)],
+                encoding.Variants.Select(v => (GetRelativePathHelper(v.EntryFile), v.Width, v.Height)));
+            Assert.Equal(
+                ["720p/0.ts", "720p/1.ts", "360p/0.ts", "360p/1.ts"],
+                encoding.Variants.Cast<HlsVideoVariant>().SelectMany(v => v.MediaFiles).Select(GetRelativePathHelper));
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsAnFmp4EncodingOfFFmpeg()
+        {
+            // Setup.
+            foreach (var (path, content) in FFmpegFmp4EncodingFiles[1..])
+                await WriteFileHelper(path, content);
+
+            // Action.
+            var encoding = await ParseLocalMasterPlaylistHelper(FFmpegFmp4EncodingFiles[0].Content);
+
+            // Assert.
+            //the two variants of the same resolution are told apart by their path
+            Assert.Equal(
+                [("720p/playlist.m3u8", 1280, 720), ("360p/playlist.m3u8", 640, 360), ("360p-avc1/playlist.m3u8", 640, 360)],
+                encoding.Variants.Select(v => (GetRelativePathHelper(v.EntryFile), v.Width, v.Height)));
+            //the initialization section of each stream is one of its files, before its segments, with its size
+            Assert.Equal(
+                FFmpegFmp4EncodingFiles[1..].Select(f => (f.Path, (long)Encoding.UTF8.GetByteCount(f.Content))),
+                GetVariantFilesHelper(encoding).Select(f => (GetRelativePathHelper(f), f.ByteSize)));
+            //and it is counted in the size of its variant
+            Assert.Equal(
+                new[] { "720p/", "360p/", "360p-avc1/" }.Select(streamDirectory => FFmpegFmp4EncodingFiles
+                    .Where(f => f.Path.StartsWith(streamDirectory, StringComparison.Ordinal))
+                    .Sum(f => (long)Encoding.UTF8.GetByteCount(f.Content))),
+                encoding.Variants.Select(v => v.TotalByteSize));
+        }
+
+        [Theory, MemberData(nameof(ParseMasterPlaylistTests))]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsTheStreams(
+            ParseMasterPlaylistTestElement test)
+        {
+            ArgumentNullException.ThrowIfNull(test);
+
+            // Setup.
+            foreach (var (uri, _, _) in test.ExpectedStreams)
+            {
+                var streamDirectory = Path.GetDirectoryName(uri)!;
+                await WriteFileHelper(uri, MediaPlaylistText);
+                await WriteFileHelper(Path.Combine(streamDirectory, "segment0.ts"), "segment0");
+                await WriteFileHelper(Path.Combine(streamDirectory, "segment1.ts"), "segment1");
+            }
+
+            // Action.
+            var encoding = await ParseLocalMasterPlaylistHelper(test.MasterPlaylistText);
+
+            // Assert.
+            Assert.Equal(
+                test.ExpectedStreams,
+                encoding.Variants.Select(v => (GetRelativePathHelper(v.EntryFile), v.Width, v.Height)));
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_RefusesAStreamWithoutResolution()
+        {
+            // Setup.
+            //the output of FFmpeg 9.1 with the audio in a rendition, which it lists also as a variant stream
+            foreach (var stream in new[] { "audio", "720p" })
+            {
+                await WriteFileHelper($"{stream}/playlist.m3u8", MediaPlaylistText);
+                await WriteFileHelper($"{stream}/segment0.ts", "segment0");
+                await WriteFileHelper($"{stream}/segment1.ts", "segment1");
+            }
+
+            // Action.
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-VERSION:3
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_aud",NAME="audio_0",DEFAULT=YES,CHANNELS="1",URI="audio/playlist.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=77483,AVERAGE-BANDWIDTH=75503,CODECS="mp4a.40.2",AUDIO="group_aud"
+                audio/playlist.m3u8
+
+                #EXT-X-STREAM-INF:BANDWIDTH=7279299,AVERAGE-BANDWIDTH=7244553,RESOLUTION=1280x720,CODECS="avc1.42c01f,mp4a.40.2",AUDIO="group_aud"
+                720p/playlist.m3u8
+
+                """));
+
+            // Assert.
+            Assert.Contains("stream 1 ", exception.Message, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -129,26 +658,38 @@ namespace Etherna.Sdk.Tools.Video.Services
                 #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360
                 https://cdn.example.com/360p/playlist.m3u8
                 """;
+            const string cdnStreamPlaylistText =
+                """
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-TARGETDURATION:10
+                #EXT-X-MAP:URI="https://cdn.example.com/init/360p.mp4"
+                #EXTINF:9.009,
+                segment0.m4s
+                #EXT-X-ENDLIST
+                """;
             var onlineUFileProvider = new UFileProvider(BuildHttpClientFactoryHelper(new Dictionary<string, string>
             {
                 ["https://example.com/videos/master.m3u8"] = masterPlaylistText,
                 ["https://example.com/videos/720p/playlist.m3u8"] = MediaPlaylistText,
                 ["https://example.com/videos/720p/segment0.ts"] = "segment0",
                 ["https://example.com/videos/720p/segment1.ts"] = "segment1",
-                ["https://cdn.example.com/360p/playlist.m3u8"] = MediaPlaylistText,
-                ["https://cdn.example.com/360p/segment0.ts"] = "segment0",
-                ["https://cdn.example.com/360p/segment1.ts"] = "segment1"
+                ["https://cdn.example.com/360p/playlist.m3u8"] = cdnStreamPlaylistText,
+                ["https://cdn.example.com/init/360p.mp4"] = "init",
+                ["https://cdn.example.com/360p/segment0.m4s"] = "segment0"
             }));
             var hlsService = new HlsService(onlineUFileProvider);
             var masterFile = await FileBase.BuildFromUFileAsync(
                 onlineUFileProvider.BuildNewUFile(new BasicUUri("https://example.com/videos/master.m3u8")));
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile);
+            Assert.NotNull(masterPlaylist);
 
             // Action.
             var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
                 TimeSpan.FromSeconds(12),
                 masterFile,
                 null,
-                MasterPlaylist.LoadFromText(masterPlaylistText),
+                masterPlaylist,
                 new MemoryChunkStore());
 
             // Assert.
@@ -159,27 +700,39 @@ namespace Etherna.Sdk.Tools.Video.Services
                     new BasicUUri("https://example.com/videos/720p/segment0.ts", UUriKind.OnlineAbsolute),
                     new BasicUUri("https://example.com/videos/720p/segment1.ts", UUriKind.OnlineAbsolute),
                     new BasicUUri("https://cdn.example.com/360p/playlist.m3u8", UUriKind.OnlineAbsolute),
-                    new BasicUUri("https://cdn.example.com/360p/segment0.ts", UUriKind.OnlineAbsolute),
-                    new BasicUUri("https://cdn.example.com/360p/segment1.ts", UUriKind.OnlineAbsolute)
+                    new BasicUUri("https://cdn.example.com/init/360p.mp4", UUriKind.OnlineAbsolute),
+                    new BasicUUri("https://cdn.example.com/360p/segment0.m4s", UUriKind.OnlineAbsolute)
                 ],
                 GetVariantFilesHelper(encoding).Select(f => f.UUri));
         }
 
-        [Fact]
-        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ResolvesTheUrisAndReferencesOfASwarmMasterPlaylist()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ResolvesTheUrisReferencesAndSizesOfASwarmMasterPlaylist(
+            bool isFmp4)
         {
             // Setup.
+            //the files of an MPEG-TS or a fragmented MP4 encoding, in the directory "videos", each with a reference
+            //of its own
             var chunkStore = new MemoryChunkStore();
-            (string Path, string Content, SwarmReference Reference)[] swarmFiles =
-            [
-                ("videos/master.m3u8", MasterPlaylistText, "0000000000000000000000000000000000000000000000000000000000000001"),
-                ("videos/720p/playlist.m3u8", MediaPlaylistText, "0000000000000000000000000000000000000000000000000000000000000002"),
-                ("videos/720p/segment0.ts", "segment0", "0000000000000000000000000000000000000000000000000000000000000003"),
-                ("videos/720p/segment1.ts", "segment1", "0000000000000000000000000000000000000000000000000000000000000004"),
-                ("videos/360p/playlist.m3u8", MediaPlaylistText, "0000000000000000000000000000000000000000000000000000000000000005"),
-                ("videos/360p/segment0.ts", "segment0", "0000000000000000000000000000000000000000000000000000000000000006"),
-                ("videos/360p/segment1.ts", "segment1", "0000000000000000000000000000000000000000000000000000000000000007")
-            ];
+            var encodingFiles = isFmp4 ?
+                FFmpegFmp4EncodingFiles :
+                [
+                    ("master.m3u8", MasterPlaylistText),
+                    ("720p/playlist.m3u8", MediaPlaylistText),
+                    ("720p/segment0.ts", "segment0"),
+                    ("720p/segment1.ts", "segment1"),
+                    ("360p/playlist.m3u8", MediaPlaylistText),
+                    ("360p/segment0.ts", "segment0"),
+                    ("360p/segment1.ts", "segment1")
+                ];
+            var swarmFiles = encodingFiles
+                .Select((f, i) => (
+                    Path: $"videos/{f.Path}",
+                    f.Content,
+                    Reference: SwarmReference.FromString((i + 1).ToString("x64", CultureInfo.InvariantCulture))))
+                .ToArray();
             var rootReference = await UploadManifestHelper(chunkStore, swarmFiles.Select(f => (f.Path, f.Reference)));
             var swarmUFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object)
                 .UseSwarmUFiles(BuildSwarmClientHelper(chunkStore, swarmFiles.ToDictionary(f => f.Path, f => f.Content)));
@@ -187,13 +740,15 @@ namespace Etherna.Sdk.Tools.Video.Services
             var masterAddress = new SwarmAddress(rootReference, "videos/master.m3u8");
             var masterFile = await FileBase.BuildFromUFileAsync(
                 swarmUFileProvider.BuildNewUFile(new SwarmUUri(masterAddress)));
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile);
+            Assert.NotNull(masterPlaylist);
 
             // Action.
             var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
                 TimeSpan.FromSeconds(12),
                 masterFile,
                 masterAddress,
-                MasterPlaylist.LoadFromText(MasterPlaylistText),
+                masterPlaylist,
                 chunkStore);
 
             // Assert.
@@ -201,8 +756,87 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Equal(
                 swarmFiles[1..].Select(f => (
                     (UUri)new SwarmUUri($"{rootReference}/{f.Path}", UUriKind.OnlineAbsolute),
-                    (SwarmReference?)f.Reference)),
-                GetVariantFilesHelper(encoding).Select(f => (f.UUri, f.SwarmReference)));
+                    (SwarmReference?)f.Reference,
+                    (long)Encoding.UTF8.GetByteCount(f.Content))),
+                GetVariantFilesHelper(encoding).Select(f => (f.UUri, f.SwarmReference, f.ByteSize)));
+        }
+
+        [Theory, MemberData(nameof(ParseStreamPlaylistTests))]
+        public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_ReadsTheFiles(
+            ParseStreamPlaylistTestElement test)
+        {
+            ArgumentNullException.ThrowIfNull(test);
+
+            // Setup.
+            var hlsService = new HlsService(uFileProvider);
+            var streamPlaylistFile = await BuildPlaylistFileHelper("playlist.m3u8", test.StreamPlaylistText);
+            foreach (var file in test.ExpectedFiles)
+                await WriteFileHelper(file, file);
+
+            // Action.
+            var variant = await hlsService.ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+                streamPlaylistFile,
+                null,
+                720,
+                1280,
+                new MemoryChunkStore());
+
+            // Assert.
+            Assert.Equal(test.ExpectedFiles, variant.MediaFiles.Select(GetRelativePathHelper));
+        }
+
+        [Theory]
+        [InlineData("#EXT-X-TARGETDURATION:10\n#EXTINF:9.009,\n0.ts", "#EXTM3U")] //no header
+        [InlineData("#EXTM3U\n#EXT-X-TARGETDURATION:10\n0.ts", "line 3")] //a segment uri without duration
+        [InlineData("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:9.009,\n0.ts\n#EXTINF:3.003,", "line 5")] //a duration without uri
+        [InlineData("#EXTM3U\n\n# a comment\n#EXT-X-MAP:BYTERANGE=\"720@0\"\n#EXTINF:9.009,\n0.ts", "line 4")] //an initialization section without uri
+        [InlineData("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@\"\n#EXTINF:9.009,\n0.ts", "byte range, at line 2")] //an initialization section with an empty offset
+        [InlineData("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@0@720\"\n#EXTINF:9.009,\n0.ts", "byte range, at line 2")] //an initialization section with two offsets
+        [InlineData("#EXTM3U\n#EXTINF:9.009,\n#EXT-X-BYTERANGE:+1000@0\n0.ts", "byte range, at line 3")] //a segment with a signed length
+        [InlineData("#EXTM3U\n#EXTINF:9.009,\n#EXT-X-BYTERANGE:1000@0x10\n0.ts", "byte range, at line 3")] //a segment with an offset not decimal
+        public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_RefusesAMalformedPlaylist(
+            string playlistText,
+            string expectedMessagePart)
+        {
+            // Setup.
+            var hlsService = new HlsService(uFileProvider);
+            var streamPlaylistFile = await BuildPlaylistFileHelper("playlist.m3u8", playlistText);
+            await WriteFileHelper("0.ts", "segment0");
+
+            // Action.
+            var exception = await Assert.ThrowsAsync<FormatException>(() =>
+                hlsService.ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+                    streamPlaylistFile,
+                    null,
+                    720,
+                    1280,
+                    new MemoryChunkStore()));
+
+            // Assert.
+            Assert.Contains(expectedMessagePart, exception.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_RefusesAPlaylistWithoutSegments()
+        {
+            // Setup.
+            var hlsService = new HlsService(uFileProvider);
+            var streamPlaylistFile = await BuildPlaylistFileHelper(
+                "playlist.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-TARGETDURATION:10
+                #EXT-X-ENDLIST
+                """);
+
+            // Action and assert.
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                hlsService.ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+                    streamPlaylistFile,
+                    null,
+                    720,
+                    1280,
+                    new MemoryChunkStore()));
         }
 
         [Fact]
@@ -210,14 +844,50 @@ namespace Etherna.Sdk.Tools.Video.Services
         {
             // Setup.
             var hlsService = new HlsService(uFileProvider);
-            var playlistFile = await BuildPlaylistFileHelper("master.m3u8", MasterPlaylistText);
+            var playlistFile = await BuildPlaylistFileHelper(
+                "master.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+                720p/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=77483,CODECS="mp4a.40.2"
+                audio/playlist.m3u8
+                """);
 
             // Action.
             var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(playlistFile);
 
             // Assert.
             Assert.NotNull(masterPlaylist);
-            Assert.Equal(["720p/playlist.m3u8", "360p/playlist.m3u8"], masterPlaylist.Streams.ConvertAll(s => s.Uri));
+            Assert.Equal<(string, int?, int?)>(
+                [("720p/playlist.m3u8", 1280, 720), ("audio/playlist.m3u8", null, null)],
+                masterPlaylist.Streams.Select(s => (s.Uri, s.Width, s.Height)));
+        }
+
+        [Theory]
+        [InlineData("", "#EXTM3U")] //an empty text
+        [InlineData("#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n720p/playlist.m3u8", "#EXTM3U")] //no header
+        [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720", "line 2")] //a stream without uri, at the end
+        [InlineData("#EXTM3U\n\n# a comment\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360\n360p/playlist.m3u8", "line 4")] //a stream without uri, before another
+        [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280\n720p/playlist.m3u8", "line 2")] //a resolution without height
+        [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720p\n720p/playlist.m3u8", "line 2")] //a resolution not numeric
+        [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,CODECS=\"avc1.64001f,RESOLUTION=1280x720\n720p/playlist.m3u8", "line 2")] //an unterminated quoted string
+        [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,CODECS=\"avc1.64001f,mp4a.40.2\"RESOLUTION=1280x720\n720p/playlist.m3u8", "line 2")] //a missing comma after a quoted string
+        [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,AUTOSELECT,RESOLUTION=1280x720\n720p/playlist.m3u8", "line 2")] //an attribute without value
+        public async Task TryParseHlsMasterPlaylistFromFileAsync_RefusesAMalformedPlaylist(
+            string playlistText,
+            string expectedMessagePart)
+        {
+            // Setup.
+            var hlsService = new HlsService(uFileProvider);
+            var playlistFile = await BuildPlaylistFileHelper("master.m3u8", playlistText);
+
+            // Action.
+            var exception = await Assert.ThrowsAsync<FormatException>(() =>
+                hlsService.TryParseHlsMasterPlaylistFromFileAsync(playlistFile));
+
+            // Assert.
+            Assert.Contains(expectedMessagePart, exception.Message, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -243,13 +913,9 @@ namespace Etherna.Sdk.Tools.Video.Services
             return httpClientFactoryMock.Object;
         }
 
-        private async Task<FileBase> BuildPlaylistFileHelper(string fileName, string content)
-        {
-            var filePath = Path.Combine(directory, fileName);
-            await File.WriteAllTextAsync(filePath, content);
-            return await FileBase.BuildFromUFileAsync(
-                uFileProvider.BuildNewUFile(new BasicUUri(filePath, UUriKind.LocalAbsolute)));
-        }
+        private async Task<FileBase> BuildPlaylistFileHelper(string path, string content) =>
+            await FileBase.BuildFromUFileAsync(uFileProvider.BuildNewUFile(
+                new BasicUUri(await WriteFileHelper(path, content), UUriKind.LocalAbsolute)));
 
         private static ISwarmClient BuildSwarmClientHelper(
             IReadOnlyChunkStore chunkStore,
@@ -307,8 +973,26 @@ namespace Etherna.Sdk.Tools.Video.Services
             return swarmClientMock.Object;
         }
 
+        private string GetRelativePathHelper(FileBase file) =>
+            Path.GetRelativePath(directory, file.UUri.OriginalUri).Replace(Path.DirectorySeparatorChar, '/');
+
         private static IEnumerable<FileBase> GetVariantFilesHelper(VideoEncodingBase encoding) =>
-            encoding.Variants.Cast<HlsVideoVariant>().SelectMany(v => v.HlsSegmentFiles.Prepend(v.EntryFile));
+            encoding.Variants.Cast<HlsVideoVariant>().SelectMany(v => v.MediaFiles.Prepend(v.EntryFile));
+
+        private async Task<HlsVideoEncoding> ParseLocalMasterPlaylistHelper(string masterPlaylistText)
+        {
+            var hlsService = new HlsService(uFileProvider);
+            var masterFile = await BuildPlaylistFileHelper("master.m3u8", masterPlaylistText);
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile) ??
+                throw new InvalidOperationException("Not a master playlist");
+
+            return await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
+                TimeSpan.FromSeconds(12),
+                masterFile,
+                null,
+                masterPlaylist,
+                new MemoryChunkStore());
+        }
 
         private static async Task<SwarmReference> UploadManifestHelper(
             IChunkStore chunkStore,
@@ -327,6 +1011,14 @@ namespace Etherna.Sdk.Tools.Video.Services
                     [ManifestEntry.FilenameKey] = path.Split(SwarmAddress.Separator)[^1]
                 }));
             return await manifest.GetReferenceAsync(new Hasher());
+        }
+
+        private async Task<string> WriteFileHelper(string path, string content)
+        {
+            var filePath = Path.Combine(directory, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+            await File.WriteAllTextAsync(filePath, content, TestContext.Current.CancellationToken);
+            return filePath;
         }
     }
 }

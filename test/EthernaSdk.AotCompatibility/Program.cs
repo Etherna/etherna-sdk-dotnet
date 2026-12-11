@@ -260,9 +260,9 @@ namespace Etherna.Sdk.AotCompatibility
                     new MemoryChunkStore()).ConfigureAwait(false);
 
                 var variant = (HlsVideoVariant)encoding.Variants.Single();
-                Expect(variant is { Width: 1280, Height: 720, HlsSegmentFiles.Count: 2 }, "Unexpected HLS variant.");
+                Expect(variant is { Width: 1280, Height: 720, MediaFiles.Count: 2 }, "Unexpected HLS variant.");
 
-                return $"variant {variant.Width}x{variant.Height} with {variant.HlsSegmentFiles.Count} segments, {variant.TotalByteSize} bytes";
+                return $"variant {variant.Width}x{variant.Height} with {variant.MediaFiles.Count} media files, {variant.TotalByteSize} bytes";
             }
             finally
             {

@@ -15,12 +15,11 @@
 using Etherna.Sdk.Tools.UniversalFiles;
 using Etherna.Sdk.Tools.UniversalFiles.Extensions;
 using Etherna.Sdk.Tools.Video.Models;
+using Etherna.Sdk.Tools.Video.Serialization;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
-using M3U8Parser;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
@@ -29,14 +28,12 @@ namespace Etherna.Sdk.Tools.Video.Services
         IUFileProvider uFileProvider)
         : IHlsService
     {
-        // Consts.
-        private const string MasterPlaylistStreamTag = "#EXT-X-STREAM-INF";
-
+        // Methods.
         public async Task<HlsVideoEncoding> ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
             TimeSpan duration,
             FileBase masterFile,
             SwarmAddress? masterSwarmAddress,
-            MasterPlaylist masterPlaylist,
+            HlsMasterPlaylist masterPlaylist,
             IReadOnlyChunkStore chunkStore)
         {
             ArgumentNullException.ThrowIfNull(masterFile);
@@ -47,12 +44,18 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Build video variants from streams on master playlist.
             List<HlsVideoVariant> variants = [];
-            foreach (var streamInfo in masterPlaylist.Streams)
+            for (var i = 0; i < masterPlaylist.Streams.Count; i++)
             {
+                //a variant of the video has a resolution: a stream without, as one with only the audio, is not a variant
+                var stream = masterPlaylist.Streams[i];
+                if (stream is not { Height: { } height, Width: { } width })
+                    throw new InvalidOperationException(
+                        $"The stream {i + 1} of the master playlist declares no resolution: it is not a video variant");
+
                 // Build stream playlist file.
-                var streamSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, streamInfo.Uri);
+                var streamSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, stream.Uri);
                 var streamPlaylistFile = await uFileProvider.BuildFileAsync(
-                    CombinePlaylistUri(masterFileDirectory, streamInfo.Uri),
+                    CombinePlaylistUri(masterFileDirectory, stream.Uri),
                     streamSwarmAddress,
                     chunkStore).ConfigureAwait(false);
                 
@@ -60,8 +63,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 var variant = await ParseVideoVariantFromHlsStreamPlaylistFileAsync(
                     streamPlaylistFile,
                     streamSwarmAddress,
-                    (int)streamInfo.Resolution.Height,
-                    (int)streamInfo.Resolution.Width,
+                    height,
+                    width,
                     chunkStore).ConfigureAwait(false);
                 
                 variants.Add(variant);
@@ -87,15 +90,17 @@ namespace Etherna.Sdk.Tools.Video.Services
             var streamPlaylistDirectory = GetPlaylistDirectory(streamPlaylistFile.UUri);
 
             // Parse segments.
-            var streamPlaylist =
-                MediaPlaylist.LoadFromText(await streamPlaylistFile.ReadToStringAsync().ConfigureAwait(false));
+            var segmentUris = HlsPlaylistParser.ParseMediaPlaylistFileUris(
+                await streamPlaylistFile.ReadToStringAsync().ConfigureAwait(false));
+            if (segmentUris.Count == 0)
+                throw new InvalidOperationException("The stream playlist lists no segment");
             List<FileBase> segmentFiles = [];
-            foreach (var segment in streamPlaylist.MediaSegments.First().Segments)
+            foreach (var segmentUri in segmentUris)
             {
                 // Build segment file.
                 segmentFiles.Add(await uFileProvider.BuildFileAsync(
-                    CombinePlaylistUri(streamPlaylistDirectory, segment.Uri),
-                    CombinePlaylistAddress(streamPlaylistSwarmAddress, segment.Uri),
+                    CombinePlaylistUri(streamPlaylistDirectory, segmentUri),
+                    CombinePlaylistAddress(streamPlaylistSwarmAddress, segmentUri),
                     chunkStore).ConfigureAwait(false));
             }
 
@@ -106,19 +111,16 @@ namespace Etherna.Sdk.Tools.Video.Services
                 width);
         }
 
-        public async Task<MasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(FileBase hlsPlaylist)
+        public async Task<HlsMasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(FileBase hlsPlaylist)
         {
             ArgumentNullException.ThrowIfNull(hlsPlaylist);
-            
-            var hlsPlaylistText = await hlsPlaylist.ReadToStringAsync().ConfigureAwait(false);
-            
-            // A master playlist lists its variant streams with EXT-X-STREAM-INF tags, which a media playlist can't carry
-            // (RFC 8216, 4.3.4). The parser can't tell them apart: it reads either kind as the other without failing.
-            var isMasterPlaylist = hlsPlaylistText
-                .Split('\n')
-                .Any(line => line.TrimStart().StartsWith(MasterPlaylistStreamTag, StringComparison.Ordinal));
 
-            return isMasterPlaylist ? MasterPlaylist.LoadFromText(hlsPlaylistText) : null;
+            // A master playlist lists its variant streams, which a media playlist can't carry (RFC 8216, 4.3.4).
+            return HlsPlaylistParser.TryParseMasterPlaylist(
+                await hlsPlaylist.ReadToStringAsync().ConfigureAwait(false),
+                out var masterPlaylist) ?
+                masterPlaylist :
+                null;
         }
 
         // Helpers.

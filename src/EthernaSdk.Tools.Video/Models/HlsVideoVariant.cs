@@ -24,24 +24,29 @@ namespace Etherna.Sdk.Tools.Video.Models
         // Constructor.
         public HlsVideoVariant(
             FileBase hlsStreamPlaylistFile,
-            FileBase[] hlsSegmentFiles,
+            FileBase[] mediaFiles,
             int height,
             int width)
             : base(height, width)
         {
             ArgumentNullException.ThrowIfNull(hlsStreamPlaylistFile);
-            ArgumentNullException.ThrowIfNull(hlsSegmentFiles);
-            if (hlsSegmentFiles.Length == 0)
-                throw new ArgumentException("Segments list can't be empty");
+            ArgumentNullException.ThrowIfNull(mediaFiles);
+            if (mediaFiles.Length == 0)
+                throw new ArgumentException("Media files list can't be empty");
             
             EntryFile = hlsStreamPlaylistFile;
-            HlsSegmentFiles = Array.AsReadOnly(hlsSegmentFiles);
-            TotalByteSize = hlsStreamPlaylistFile.ByteSize + hlsSegmentFiles.Sum(s => s.ByteSize);
+            MediaFiles = Array.AsReadOnly(mediaFiles);
+            TotalByteSize = hlsStreamPlaylistFile.ByteSize + mediaFiles.Sum(s => s.ByteSize);
         }
 
         // Properties.
         public override FileBase EntryFile { get; }
-        public IReadOnlyCollection<FileBase> HlsSegmentFiles { get; }
+
+        /// <summary>
+        /// The files the stream playlist lists, each once and in its order: its media initialization sections, as the
+        /// one of a fragmented MP4 stream, and its media segments
+        /// </summary>
+        public IReadOnlyCollection<FileBase> MediaFiles { get; }
         public override long TotalByteSize { get; }
     }
 }

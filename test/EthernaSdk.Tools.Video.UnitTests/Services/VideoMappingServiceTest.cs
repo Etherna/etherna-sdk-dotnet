@@ -83,6 +83,41 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Fact]
+        public async Task BuildVideoAsync_RebuildsAnFmp4HlsEncodingWithTheInitializationSectionsOfItsStreams()
+        {
+            // Setup.
+            var (manifest, publishedManifest) = await PublishFmp4VideoHelper();
+
+            // Action.
+            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+
+            // Assert.
+            var encoding = Assert.IsType<HlsVideoEncoding>(video.VideoEncoding);
+            Assert.Equal([(720, 1280), (360, 640), (360, 640)], encoding.Variants.Select(v => (v.Height, v.Width)));
+
+            //each stream has its initialization section among its files, before its segments, with the reference
+            //it was published with
+            var files = encoding.Variants.Cast<HlsVideoVariant>()
+                .SelectMany(v => v.MediaFiles.Prepend(v.EntryFile))
+                .ToArray();
+            Assert.Equal(
+                [
+                    "playlist.m3u8", "init_0.mp4", "0.m4s", "1.m4s",
+                    "playlist.m3u8", "init_1.mp4", "0.m4s", "1.m4s",
+                    "playlist.m3u8", "init_2.mp4", "0.m4s"
+                ],
+                files.Select(f => f.FileName));
+            Assert.Equal(
+                manifest.VideoSources.Skip(1).SelectMany(s =>
+                    s.Metadata.AdditionalFiles.Select(f => (SwarmReference?)f.File.SwarmReference)
+                        .Prepend(s.Metadata.ContentSwarmReference)),
+                files.Select(f => f.SwarmReference));
+
+            //and so the sizes, the paths and the files of the manifest are the same again
+            Assert.Equal(manifest, videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt, "personal data"));
+        }
+
+        [Fact]
         public async Task BuildVideoAsync_RebuildsAnHlsEncodingFromItsMasterPlaylist()
         {
             // Setup.
@@ -101,7 +136,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             //the files are the ones of the manifest, with their references, and they stay on Swarm
             var files = encoding.Variants.Cast<HlsVideoVariant>()
-                .SelectMany(v => v.HlsSegmentFiles.Prepend(v.EntryFile))
+                .SelectMany(v => v.MediaFiles.Prepend(v.EntryFile))
                 .Prepend(encoding.MasterFile)
                 .ToArray();
             Assert.Equal(
@@ -263,6 +298,43 @@ namespace Etherna.Sdk.Tools.Video.Services
             // Assert.
             await Assert.ThrowsAsync<InvalidOperationException>(
                 () => videoMappingService.BuildVideoAsync(publishedManifest, chunkStore));
+        }
+
+        [Fact]
+        public async Task BuildVideoManifest_ListsTheInitializationSectionsOfFmp4StreamsAsAdditionalFiles()
+        {
+            // Action.
+            var (manifest, publishedManifest) = await PublishFmp4VideoHelper();
+
+            // Assert.
+            //the two variants of the same height have the same quality, and are told apart by their path
+            (SwarmUri, string?)[] expectedSources =
+            [
+                (new SwarmUri("sources/hls/master.m3u8", UriKind.Relative), null),
+                (new SwarmUri("sources/hls/720p/playlist.m3u8", UriKind.Relative), "720p"),
+                (new SwarmUri("sources/hls/360p/playlist.m3u8", UriKind.Relative), "360p"),
+                (new SwarmUri("sources/hls/360p-avc1/playlist.m3u8", UriKind.Relative), "360p")
+            ];
+            Assert.Equal(expectedSources, manifest.VideoSources.Select(s => (s.Uri, s.Metadata.Quality)));
+
+            //the initialization section of each stream is an additional file of its source, before the segments,
+            //with its content type for the mantaray manifest
+            Assert.Equal(
+                [
+                    (new SwarmUri("sources/hls/720p/init_0.mp4", UriKind.Relative), "video/mp4"),
+                    (new SwarmUri("sources/hls/720p/0.m4s", UriKind.Relative), "video/iso.segment"),
+                    (new SwarmUri("sources/hls/720p/1.m4s", UriKind.Relative), "video/iso.segment"),
+                    (new SwarmUri("sources/hls/360p/init_1.mp4", UriKind.Relative), "video/mp4"),
+                    (new SwarmUri("sources/hls/360p/0.m4s", UriKind.Relative), "video/iso.segment"),
+                    (new SwarmUri("sources/hls/360p/1.m4s", UriKind.Relative), "video/iso.segment"),
+                    (new SwarmUri("sources/hls/360p-avc1/init_2.mp4", UriKind.Relative), "video/mp4"),
+                    (new SwarmUri("sources/hls/360p-avc1/0.m4s", UriKind.Relative), "video/iso.segment")
+                ],
+                manifest.VideoSources.SelectMany(s => s.Metadata.AdditionalFiles).Select(f => (f.Uri, f.File.MimeContentType)));
+
+            //the manifest is published, and read back valid with the same sources
+            Assert.Empty(publishedManifest.ValidationErrors);
+            Assert.Equal(expectedSources, publishedManifest.Manifest!.VideoSources.Select(s => (s.Uri, s.Metadata.Quality)));
         }
 
         [Fact]
@@ -678,72 +750,18 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         /// <summary>
-        /// Publish on the node a video of two variants, two thumbnails of a ratio that is not the one of the video,
-        /// and a subtitle: the chunks of its files, then its manifest. Every file has a content of its own, and the
-        /// playlists of an Hls encoding list their real files
+        /// Publish on the node a video of the given encoding, two thumbnails of a ratio that is not the one of the
+        /// video, and a subtitle: the chunks of its files, then its manifest
         /// </summary>
         /// <returns>The manifest written, with the references of its files, and the one read back</returns>
-        private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishVideoHelper(
-            bool isHls,
-            (int Height, int Width)[]? resolutions = null)
+        private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishEncodingHelper(
+            VideoEncodingBase videoEncoding)
         {
-            async Task<FileBase> BuildSourceFileHelper(string relativePath, string content)
-            {
-                var filePath = Path.Combine(directory, "source", relativePath);
-                Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
-                await File.WriteAllTextAsync(filePath, content);
-
-                var file = await uFileProvider.BuildLocalFileAsync(filePath);
-                await using var stream = await file.ReadToStreamAsync();
-                file.SwarmReference = await chunkService.WriteDataChunksAsync(chunkStore, stream);
-                return file;
-            }
-
-            // Encoding.
-            var encodingDirectory = Path.Combine(directory, "source", "video");
-            resolutions ??= [(720, 1280), (360, 640)];
-            VideoEncodingBase videoEncoding;
-            if (isHls)
-            {
-                List<HlsVideoVariant> variants = [];
-                foreach (var (height, width) in resolutions)
-                    variants.Add(new HlsVideoVariant(
-                        await BuildSourceFileHelper(
-                            Path.Combine("video", $"{height}p", "playlist.m3u8"),
-                            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\n0.ts\n#EXTINF:6.0,\n1.ts\n#EXT-X-ENDLIST\n"),
-                        [
-                            await BuildSourceFileHelper(Path.Combine("video", $"{height}p", "0.ts"), $"segment 0 of {height}p"),
-                            await BuildSourceFileHelper(Path.Combine("video", $"{height}p", "1.ts"), $"segment 1 of {height}p")
-                        ],
-                        height,
-                        width));
-
-                videoEncoding = new HlsVideoEncoding(
-                    TimeSpan.FromSeconds(12),
-                    encodingDirectory,
-                    await BuildSourceFileHelper(
-                        Path.Combine("video", "master.m3u8"),
-                        "#EXTM3U\n" + string.Concat(resolutions.Select(r =>
-                            $"#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION={r.Width}x{r.Height}\n{r.Height}p/playlist.m3u8\n"))),
-                    variants.ToArray());
-            }
-            else
-            {
-                List<SingleFileVideoVariant> variants = [];
-                foreach (var (height, width) in resolutions)
-                    variants.Add(new SingleFileVideoVariant(
-                        await BuildSourceFileHelper(Path.Combine("video", $"{height}.mp4"), $"video content of {height}p"),
-                        height,
-                        width));
-
-                videoEncoding = new Mp4VideoEncoding(TimeSpan.FromSeconds(12), encodingDirectory, variants.ToArray());
-            }
-
             // Thumbnails and subtitles.
             List<ThumbnailFile> thumbnails = [];
             foreach (var (width, height) in new[] { (480, 360), (960, 720) })
             {
-                var thumbnailFile = await BuildSourceFileHelper($"{width}.jpg", $"thumbnail of width {width}");
+                var thumbnailFile = await PublishSourceFileHelper($"{width}.jpg", $"thumbnail of width {width}");
                 thumbnails.Add(await ThumbnailFile.BuildNewAsync(
                     uFileProvider.BuildNewUFile(thumbnailFile.UUri),
                     Blurhash,
@@ -753,7 +771,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     thumbnailFile.SwarmReference));
             }
 
-            var subtitleFile = await BuildSourceFileHelper("en.vtt", "WEBVTT\n\n00:00.000 --> 00:02.000\nHello\n");
+            var subtitleFile = await PublishSourceFileHelper("en.vtt", "WEBVTT\n\n00:00.000 --> 00:02.000\nHello\n");
             var subtitle = await SubtitleFile.BuildNewAsync(
                 uFileProvider.BuildNewUFile(subtitleFile.UUri),
                 "English",
@@ -769,6 +787,123 @@ namespace Etherna.Sdk.Tools.Video.Services
             var manifestReference = await videoManifestService.CreateVideoManifestChunksAsync(manifest, chunkStore.DirectoryPath);
 
             return (manifest, await videoManifestService.GetPublishedVideoManifestAsync(manifestReference, chunkStore));
+        }
+
+        /// <summary>
+        /// Publish on the node a video of an Hls encoding of fragmented MP4 streams, as FFmpeg 9.1 writes it with
+        /// -hls_segment_type fmp4: two AV1 variants, and an H.264 one at the height of the lower. Each stream has its
+        /// initialization section beside its segments, and every file has a content of its own
+        /// </summary>
+        /// <returns>The manifest written, with the references of its files, and the one read back</returns>
+        private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishFmp4VideoHelper()
+        {
+            (string Name, int Height, int Width, string Codecs, int SegmentCount)[] streams =
+            [
+                ("720p", 720, 1280, "av01.0.05M.08,mp4a.40.2", 2),
+                ("360p", 360, 640, "av01.0.01M.08,mp4a.40.2", 2),
+                ("360p-avc1", 360, 640, "avc1.64001e,mp4a.40.2", 1)
+            ];
+
+            List<HlsVideoVariant> variants = [];
+            for (var i = 0; i < streams.Length; i++)
+            {
+                var (name, height, width, _, segmentCount) = streams[i];
+                var segmentNames = Enumerable.Range(0, segmentCount).Select(s => $"{s}.m4s").ToArray();
+
+                List<FileBase> streamFiles =
+                [
+                    await PublishSourceFileHelper(Path.Combine("video", name, $"init_{i}.mp4"), $"initialization section of {name}")
+                ];
+                foreach (var segmentName in segmentNames)
+                    streamFiles.Add(await PublishSourceFileHelper(Path.Combine("video", name, segmentName), $"segment {segmentName} of {name}"));
+
+                variants.Add(new HlsVideoVariant(
+                    await PublishSourceFileHelper(
+                        Path.Combine("video", name, "playlist.m3u8"),
+                        $"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n#EXT-X-MAP:URI=\"init_{i}.mp4\"\n" +
+                        string.Concat(segmentNames.Select(s => $"#EXTINF:3.0,\n{s}\n")) +
+                        "#EXT-X-ENDLIST\n"),
+                    streamFiles.ToArray(),
+                    height,
+                    width));
+            }
+
+            return await PublishEncodingHelper(new HlsVideoEncoding(
+                TimeSpan.FromSeconds(6),
+                Path.Combine(directory, "source", "video"),
+                await PublishSourceFileHelper(
+                    Path.Combine("video", "master.m3u8"),
+                    "#EXTM3U\n#EXT-X-VERSION:7\n" + string.Concat(streams.Select(s =>
+                        $"#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION={s.Width}x{s.Height},CODECS=\"{s.Codecs}\"\n{s.Name}/playlist.m3u8\n"))),
+                variants.ToArray()));
+        }
+
+        /// <summary>
+        /// Write a file in the source directory, and its chunks on the node
+        /// </summary>
+        /// <returns>The file, with its reference</returns>
+        private async Task<FileBase> PublishSourceFileHelper(string relativePath, string content)
+        {
+            var filePath = Path.Combine(directory, "source", relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+            await File.WriteAllTextAsync(filePath, content);
+
+            var file = await uFileProvider.BuildLocalFileAsync(filePath);
+            await using var stream = await file.ReadToStreamAsync();
+            file.SwarmReference = await chunkService.WriteDataChunksAsync(chunkStore, stream);
+            return file;
+        }
+
+        /// <summary>
+        /// Publish on the node a video of two variants: every file has a content of its own, and the playlists of an
+        /// Hls encoding list their real files
+        /// </summary>
+        /// <returns>The manifest written, with the references of its files, and the one read back</returns>
+        private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishVideoHelper(
+            bool isHls,
+            (int Height, int Width)[]? resolutions = null)
+        {
+            // Encoding.
+            var encodingDirectory = Path.Combine(directory, "source", "video");
+            resolutions ??= [(720, 1280), (360, 640)];
+            VideoEncodingBase videoEncoding;
+            if (isHls)
+            {
+                List<HlsVideoVariant> variants = [];
+                foreach (var (height, width) in resolutions)
+                    variants.Add(new HlsVideoVariant(
+                        await PublishSourceFileHelper(
+                            Path.Combine("video", $"{height}p", "playlist.m3u8"),
+                            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\n0.ts\n#EXTINF:6.0,\n1.ts\n#EXT-X-ENDLIST\n"),
+                        [
+                            await PublishSourceFileHelper(Path.Combine("video", $"{height}p", "0.ts"), $"segment 0 of {height}p"),
+                            await PublishSourceFileHelper(Path.Combine("video", $"{height}p", "1.ts"), $"segment 1 of {height}p")
+                        ],
+                        height,
+                        width));
+
+                videoEncoding = new HlsVideoEncoding(
+                    TimeSpan.FromSeconds(12),
+                    encodingDirectory,
+                    await PublishSourceFileHelper(
+                        Path.Combine("video", "master.m3u8"),
+                        "#EXTM3U\n" + string.Concat(resolutions.Select(r =>
+                            $"#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION={r.Width}x{r.Height}\n{r.Height}p/playlist.m3u8\n"))),
+                    variants.ToArray());
+            }
+            else
+            {
+                List<SingleFileVideoVariant> variants = [];
+                foreach (var (height, width) in resolutions)
+                    variants.Add(new SingleFileVideoVariant(
+                        await PublishSourceFileHelper(Path.Combine("video", $"{height}.mp4"), $"video content of {height}p"),
+                        height,
+                        width));
+
+                videoEncoding = new Mp4VideoEncoding(TimeSpan.FromSeconds(12), encodingDirectory, variants.ToArray());
+            }
+
+            return await PublishEncodingHelper(videoEncoding);
         }
     }
 }
