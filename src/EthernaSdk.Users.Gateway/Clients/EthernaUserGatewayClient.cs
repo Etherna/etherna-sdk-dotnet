@@ -51,13 +51,13 @@ namespace Etherna.Sdk.Users.Gateway.Clients
         public IEthernaOpenIdConnectClient AuthenticatedUser { get; }
 
         // Methods.
-        public async Task<IDictionary<SwarmHash, bool>> AreResourcesDownloadFundedAsync(
-            IEnumerable<SwarmHash> resourceHashes,
+        public async Task<IDictionary<SwarmReference, bool>> AreResourcesDownloadFundedAsync(
+            IEnumerable<SwarmReference> references,
             CancellationToken cancellationToken = default) =>
             (await generatedResourcesClient.AreofferedAsync(
-                resourceHashes.Select(h => h.ToString()),
+                references.Select(r => r.ToString()),
                 cancellationToken).ConfigureAwait(false))
-            .ToDictionary(pair => new SwarmHash(pair.Key), pair => pair.Value);
+            .ToDictionary(pair => new SwarmReference(pair.Key), pair => pair.Value);
 
         public Task<string> BuyPostageBatchAsync(
             BzzValue amount,
@@ -84,15 +84,15 @@ namespace Etherna.Sdk.Users.Gateway.Clients
             CancellationToken cancellationToken = default) =>
             XDaiValue.FromWeiString(await generatedSystemClient.Byteprice2Async(cancellationToken).ConfigureAwait(false));
 
-        public async Task<IEnumerable<SwarmHash>> GetDownloadFundedResourcesByUserAsync(
+        public async Task<IEnumerable<SwarmReference>> GetDownloadFundedResourcesByUserAsync(
             CancellationToken cancellationToken = default) =>
             (await generatedUsersClient.OfferedResourcesAsync(cancellationToken).ConfigureAwait(false))
-            .Select(hash => new SwarmHash(hash));
+            .Select(reference => new SwarmReference(reference));
 
         public async Task<IEnumerable<string>> GetUsersFundingResourceDownloadAsync(
-            SwarmHash hash,
+            SwarmReference reference,
             CancellationToken cancellationToken = default) =>
-            await generatedResourcesClient.OffersGetAsync(hash.ToString(), cancellationToken).ConfigureAwait(false);
+            await generatedResourcesClient.OffersGetAsync(reference.ToString(), cancellationToken).ConfigureAwait(false);
 
         public async Task<WelcomePack> GetWelcomePackInfoAsync(
             CancellationToken cancellationToken = default) =>

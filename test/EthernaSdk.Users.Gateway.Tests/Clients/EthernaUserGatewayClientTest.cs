@@ -21,8 +21,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -42,20 +40,6 @@ namespace Etherna.Sdk.Users.Gateway.Clients
             public string? Body { get; } = body;
             public PostageBatchId? ExpectedBatchId { get; } = expectedBatchId;
             public HttpStatusCode StatusCode { get; } = statusCode;
-        }
-
-        private sealed class StubHttpMessageHandler(HttpStatusCode statusCode, string? body) : HttpMessageHandler
-        {
-            protected override Task<HttpResponseMessage> SendAsync(
-                HttpRequestMessage request,
-                CancellationToken cancellationToken)
-            {
-                var response = new HttpResponseMessage(statusCode);
-                if (body is not null)
-                    response.Content = new StringContent(body, Encoding.UTF8, "application/json");
-
-                return Task.FromResult(response);
-            }
         }
 
         // Data.
@@ -84,6 +68,34 @@ namespace Etherna.Sdk.Users.Gateway.Clients
         }
 
         // Tests.
+        [Fact]
+        public async Task AreResourcesDownloadFundedAsync_AsksAndAnswersByWholeReference()
+        {
+            // Setup.
+            var encryptedReference = SwarmReference.FromString(new string('b', 128));
+            var plainReference = SwarmReference.FromString(new string('c', 64));
+            using var handler = new StubHttpMessageHandler(
+                HttpStatusCode.OK,
+                $$"""{"{{encryptedReference}}":true,"{{plainReference}}":false}""");
+            using var httpClient = new HttpClient(handler);
+            var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient);
+
+            // Action.
+            var areFunded = await client.AreResourcesDownloadFundedAsync(
+                [encryptedReference, plainReference],
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal($"""["{encryptedReference}","{plainReference}"]""", Assert.Single(handler.RequestBodies));
+            Assert.Equal(
+                new Dictionary<SwarmReference, bool>
+                {
+                    [encryptedReference] = true,
+                    [plainReference] = false
+                },
+                areFunded);
+        }
+
         [Theory, MemberData(nameof(PostageRefAnswerTests))]
         public async Task TryGetNewPostageBatchIdFromPostageRefAsync_ReturnsBatchIdWhenGatewayHasOne(
             PostageRefAnswerTestElement test)

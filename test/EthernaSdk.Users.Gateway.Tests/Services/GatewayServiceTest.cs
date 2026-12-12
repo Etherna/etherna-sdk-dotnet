@@ -13,6 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 
+using Etherna.Authentication;
 using Etherna.Sdk.Gateway.GenClients;
 using Etherna.Sdk.Users.Gateway.Clients;
 using Etherna.SwarmSdk;
@@ -23,6 +24,8 @@ using Moq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -34,6 +37,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         // Consts.
         private static readonly PostageBatchId BatchId = PostageBatchId.FromString(new string('a', 64));
         private const string BatchReferenceId = "batch-reference";
+        private static readonly Uri GatewayUrl = new("https://gateway.test/");
 
         // Classes.
         public class BatchNotCreatedYetTestElement(Func<Task<PostageBatchId?>> referenceRead)
@@ -513,6 +517,58 @@ namespace Etherna.Sdk.Users.Gateway.Services
             // Assert.
             var logEvent = Assert.Single(logger.Events);
             Assert.Equal((LogLevel.Information, "DryModeSkippedResourceDownloadFunding"), (logEvent.Level, logEvent.Name));
+            ethernaGatewayClientMock.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task GetDownloadFundedResourcesAsync_ListsReferencesAsFunded()
+        {
+            // Setup.
+            var plainReference = SwarmReference.FromString(new string('b', 64));
+            var encryptedReference = SwarmReference.FromString(new string('c', 128));
+            using var httpClient = new HttpClient(new StubHttpMessageHandler(
+                HttpStatusCode.OK,
+                $"""["{plainReference}","{encryptedReference}"]"""));
+
+            var gatewayService = new GatewayService(
+                new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient),
+                BuildSwarmClientMock(SwarmClients.Beehive).Object);
+
+            // Action.
+            var fundedResources = await gatewayService.GetDownloadFundedResourcesAsync(TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal([plainReference, encryptedReference], fundedResources);
+        }
+
+        [Theory]
+        [InlineData(nameof(IGatewayService.DefundResourceDownloadAsync))]
+        [InlineData(nameof(IGatewayService.FundResourceDownloadAsync))]
+        [InlineData(nameof(IGatewayService.GetDownloadFundedResourcesAsync))]
+        public async Task ResourceDownloadFundingMethods_ThrowNotSupportedWithBee(string methodName)
+        {
+            // Setup.
+            var ethernaGatewayClientMock = BuildEthernaGatewayClientMock();
+            var gatewayService = new GatewayService(
+                ethernaGatewayClientMock.Object,
+                BuildSwarmClientMock(SwarmClients.Bee).Object);
+            var cancellationToken = TestContext.Current.CancellationToken;
+            Func<Task> invokeMethod = methodName switch
+            {
+                nameof(IGatewayService.DefundResourceDownloadAsync) =>
+                    () => gatewayService.DefundResourceDownloadAsync(SwarmReference.PlainZero, cancellationToken),
+                nameof(IGatewayService.FundResourceDownloadAsync) =>
+                    () => gatewayService.FundResourceDownloadAsync(SwarmReference.PlainZero, cancellationToken),
+                nameof(IGatewayService.GetDownloadFundedResourcesAsync) =>
+                    () => gatewayService.GetDownloadFundedResourcesAsync(cancellationToken),
+                _ => throw new ArgumentOutOfRangeException(nameof(methodName))
+            };
+
+            // Action.
+            await Assert.ThrowsAsync<NotSupportedException>(invokeMethod);
+
+            // Assert.
+            Assert.False(gatewayService.IsResourceDownloadFundingSupported);
             ethernaGatewayClientMock.VerifyNoOtherCalls();
         }
 

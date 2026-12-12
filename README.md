@@ -251,6 +251,10 @@ Console.WriteLine($"Uploaded to {reference}");
 await gatewayService.FundResourceDownloadAsync(reference);
 ```
 
+The gateway funds a download when the reference the download requests is the funded one: fund a
+resource by its whole reference, as the upload returns it. The hash alone of an encrypted reference
+matches no download.
+
 `BuyPostageBatchAsync` returns when the batch can stamp an upload. It waits first for the gateway to
 create the batch, then for the batch to be usable, reading every 5 seconds and for up to 15 minutes
 each (`GatewayService.BatchCreationTimeout`, `GatewayService.BatchUsableTimeout`): a wait that expires
@@ -263,8 +267,9 @@ throws `TimeoutException`. The optional callbacks report the progress of the two
   batch id is returned), no download is funded or defunded. `IEthernaUserGatewayClient` used directly
   has no dry mode.
 - **`apiCompatibility`** — the Swarm API the gateway is called with: `SwarmClients.Beehive` by default,
-  or `SwarmClients.Bee` for the API of a Bee node. Funding and defunding downloads are not supported
-  with the latter.
+  or `SwarmClients.Bee` for the API of a Bee node. A Bee node doesn't fund the download traffic of
+  resources: the `IsResourceDownloadFundingSupported` property of `GatewayService` says so beforehand,
+  and funding, defunding and listing the funded resources throw `NotSupportedException` with it.
 - **`timeouts`** — every Swarm call is bounded by the class of its operation (`SwarmClientTimeouts`).
   A gateway that doesn't answer within the bound surfaces as `SwarmClientTimeoutException`, a
   `TimeoutException`.
