@@ -16,6 +16,7 @@ using Etherna.Authentication;
 using Etherna.Authentication.Native;
 using Etherna.Sdk.Users.Gateway.Clients;
 using Etherna.SwarmSdk;
+using Etherna.SwarmSdk.Models;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -164,6 +165,29 @@ namespace Etherna.Sdk.Users.Gateway.Extensions
             //the client calls the gateway with the access token of the user it exposes
             Assert.Equal($"Bearer {AccessToken}", Assert.Single(gatewayHandler.Authorizations)?.ToString());
             Assert.Equal(UserEtherAddress, etherAddress);
+        }
+
+        [Fact]
+        public async Task AddEthernaGatewayClient_RegistersAGatewayClientWritingNothingInDryMode()
+        {
+            // Setup.
+            var gatewayHandler = new GatewayHandler();
+            var services = new ServiceCollection();
+            services.AddEthernaUserClients(
+                    clientId: "clientId",
+                    clientSecret: null,
+                    returnUrlPort: 3000)
+                .AddEthernaGatewayClient(dryMode: true);
+            services.AddHttpClient(ServiceCollectionExtensions.DefaultEthernaUserHttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => gatewayHandler);
+            await using var serviceProvider = services.BuildServiceProvider();
+            var gatewayClient = serviceProvider.GetRequiredService<IEthernaUserGatewayClient>();
+
+            // Action.
+            await gatewayClient.FundResourceDownloadAsync(SwarmReference.PlainZero, TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Empty(gatewayHandler.Authorizations);
         }
 
         [Fact]

@@ -63,7 +63,8 @@ namespace Etherna.Sdk.Users
                 return new EthernaUserGatewayClient(
                     serviceProvider.GetRequiredService<IEthernaOpenIdConnectClient>(),
                     gatewayBaseUri,
-                    httpClient);
+                    httpClient,
+                    dryMode);
             });
 
             // Request the default api scope of the service at sign in, unless the sign in has custom scopes.

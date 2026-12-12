@@ -131,7 +131,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         public async Task BuyPostageBatchAsync_BuysNoBatchInDryMode(SwarmClients apiCompatibility)
         {
             // Setup.
-            var ethernaGatewayClientMock = BuildEthernaGatewayClientMock();
+            var ethernaGatewayClientMock = BuildEthernaGatewayClientMock(isDryMode: true);
             var swarmClientMock = BuildSwarmClientMock(apiCompatibility, isDryMode: true);
             var logger = new RecordingLogger<GatewayService>();
             var notifications = new List<string>();
@@ -160,6 +160,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 notifications);
             var logEvent = Assert.Single(logger.Events);
             Assert.Equal((LogLevel.Information, "DryModeSkippedPostageBatchPurchase"), (logEvent.Level, logEvent.Name));
+            ethernaGatewayClientMock.VerifyGet(c => c.IsDryMode);
             ethernaGatewayClientMock.VerifyNoOtherCalls();
             swarmClientMock.Verify(
                 c => c.GetPostageBatchAsync(It.IsAny<PostageBatchId>(), It.IsAny<CancellationToken>()),
@@ -477,11 +478,24 @@ namespace Etherna.Sdk.Users.Gateway.Services
             Assert.All(timeProvider.Delays, delay => Assert.Equal(GatewayService.BatchCheckTimeSpan, delay));
         }
 
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void Constructor_ThrowsWhenTheClientsDisagreeOnDryMode(bool isGatewayClientDry, bool isSwarmClientDry)
+        {
+            // Setup.
+            var ethernaGatewayClient = BuildEthernaGatewayClientMock(isGatewayClientDry).Object;
+            var swarmClient = BuildSwarmClientMock(SwarmClients.Beehive, isSwarmClientDry).Object;
+
+            // Action and assert.
+            Assert.Throws<ArgumentException>(() => new GatewayService(ethernaGatewayClient, swarmClient));
+        }
+
         [Fact]
         public async Task DefundResourceDownloadAsync_DefundsNothingInDryMode()
         {
             // Setup.
-            var ethernaGatewayClientMock = BuildEthernaGatewayClientMock();
+            var ethernaGatewayClientMock = BuildEthernaGatewayClientMock(isDryMode: true);
             var logger = new RecordingLogger<GatewayService>();
 
             var gatewayService = new GatewayService(
@@ -496,6 +510,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
             Assert.False(isDefunded);
             var logEvent = Assert.Single(logger.Events);
             Assert.Equal((LogLevel.Information, "DryModeSkippedResourceDownloadDefunding"), (logEvent.Level, logEvent.Name));
+            ethernaGatewayClientMock.VerifyGet(c => c.IsDryMode);
             ethernaGatewayClientMock.VerifyNoOtherCalls();
         }
 
@@ -503,7 +518,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         public async Task FundResourceDownloadAsync_FundsNothingInDryMode()
         {
             // Setup.
-            var ethernaGatewayClientMock = BuildEthernaGatewayClientMock();
+            var ethernaGatewayClientMock = BuildEthernaGatewayClientMock(isDryMode: true);
             var logger = new RecordingLogger<GatewayService>();
 
             var gatewayService = new GatewayService(
@@ -517,6 +532,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
             // Assert.
             var logEvent = Assert.Single(logger.Events);
             Assert.Equal((LogLevel.Information, "DryModeSkippedResourceDownloadFunding"), (logEvent.Level, logEvent.Name));
+            ethernaGatewayClientMock.VerifyGet(c => c.IsDryMode);
             ethernaGatewayClientMock.VerifyNoOtherCalls();
         }
 
@@ -531,7 +547,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 $"""["{plainReference}","{encryptedReference}"]"""));
 
             var gatewayService = new GatewayService(
-                new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient),
+                new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient, isDryMode: false),
                 BuildSwarmClientMock(SwarmClients.Beehive).Object);
 
             // Action.
@@ -569,13 +585,15 @@ namespace Etherna.Sdk.Users.Gateway.Services
 
             // Assert.
             Assert.False(gatewayService.IsResourceDownloadFundingSupported);
+            ethernaGatewayClientMock.VerifyGet(c => c.IsDryMode);
             ethernaGatewayClientMock.VerifyNoOtherCalls();
         }
 
         // Helpers.
-        private static Mock<IEthernaUserGatewayClient> BuildEthernaGatewayClientMock()
+        private static Mock<IEthernaUserGatewayClient> BuildEthernaGatewayClientMock(bool isDryMode = false)
         {
             var ethernaGatewayClientMock = new Mock<IEthernaUserGatewayClient>();
+            ethernaGatewayClientMock.Setup(c => c.IsDryMode).Returns(isDryMode);
             ethernaGatewayClientMock.Setup(c => c.BuyPostageBatchAsync(
                     It.IsAny<BzzValue>(),
                     It.IsAny<int>(),

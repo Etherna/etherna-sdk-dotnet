@@ -262,10 +262,12 @@ throws `TimeoutException`. The optional callbacks report the progress of the two
 
 `AddEthernaGatewayClient` has three optional parameters worth knowing:
 
-- **`dryMode`** — with `true` the Swarm client turns its writes into no-ops, and `GatewayService` skips
-  the ones it sends to the gateway: no postage batch is bought (the callbacks are invoked and the zero
-  batch id is returned), no download is funded or defunded. `IEthernaUserGatewayClient` used directly
-  has no dry mode.
+- **`dryMode`** — with `true` both clients turn their writes into no-ops, while their reads go on as
+  usual, and so does `GatewayService`: no postage batch is bought (the callbacks are invoked and the zero
+  batch id is returned), no content is pinned, no download is funded or defunded. Some answers of the dry
+  mode are also answers of a real run, as the `false` of `CreatePinAsync` and of
+  `DefundResourceDownloadAsync`: the `IsDryMode` property of `GatewayService` and of the clients tells
+  them apart. `GatewayService` refuses two clients that disagree on the dry mode.
 - **`apiCompatibility`** — the Swarm API the gateway is called with: `SwarmClients.Beehive` by default,
   or `SwarmClients.Bee` for the API of a Bee node. A Bee node doesn't fund the download traffic of
   resources: the `IsResourceDownloadFundingSupported` property of `GatewayService` says so beforehand,

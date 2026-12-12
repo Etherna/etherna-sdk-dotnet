@@ -24,6 +24,13 @@ namespace Etherna.Sdk.Users.Gateway.Services
     {
         // Properties.
         /// <summary>
+        /// Whether the service is in dry mode, as its clients are: the writes ask nothing to the node and to the
+        /// gateway, and answer as their remarks say, as the false of <see cref="CreatePinAsync"/> and of
+        /// <see cref="DefundResourceDownloadAsync"/>, while the reads are done as usual.
+        /// </summary>
+        bool IsDryMode { get; }
+
+        /// <summary>
         /// Whether the node funds the download traffic of resources, and lists the funded ones: the Etherna
         /// Gateway does, a Bee node doesn't. When it doesn't, <see cref="DefundResourceDownloadAsync"/>,
         /// <see cref="FundResourceDownloadAsync"/> and <see cref="GetDownloadFundedResourcesAsync"/> throw
@@ -61,8 +68,10 @@ namespace Etherna.Sdk.Users.Gateway.Services
             CancellationToken cancellationToken = default);
 
         /// <summary>Pin the root hash with the given reference</summary>
+        /// <remarks>In dry mode nothing is pinned, and false is returned.</remarks>
         /// <param name="reference">Swarm content reference</param>
         /// <param name="redundancyLevel"></param>
+        /// <returns>Whether the node found the content to pin</returns>
         /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
         Task<bool> CreatePinAsync(
             SwarmReference reference,

@@ -78,7 +78,7 @@ namespace Etherna.Sdk.Users.Gateway.Clients
                 HttpStatusCode.OK,
                 $$"""{"{{encryptedReference}}":true,"{{plainReference}}":false}""");
             using var httpClient = new HttpClient(handler);
-            var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient);
+            var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient, isDryMode: false);
 
             // Action.
             var areFunded = await client.AreResourcesDownloadFundedAsync(
@@ -96,13 +96,50 @@ namespace Etherna.Sdk.Users.Gateway.Clients
                 areFunded);
         }
 
+        [Fact]
+        public async Task BuyPostageBatchAsync_AnswersAReferenceToTheZeroBatchInDryMode()
+        {
+            // Setup.
+            using var handler = new StubHttpMessageHandler(HttpStatusCode.OK, "\"batch-reference\"");
+            using var httpClient = new HttpClient(handler);
+            var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient, isDryMode: true);
+
+            // Action.
+            var batchReferenceId = await client.BuyPostageBatchAsync(
+                BzzValue.FromInt32(1),
+                PostageBatch.MinDepth,
+                cancellationToken: TestContext.Current.CancellationToken);
+            var batchId = await client.TryGetNewPostageBatchIdFromPostageRefAsync(batchReferenceId, TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal(PostageBatchId.Zero, batchId);
+            Assert.Empty(handler.RequestBodies);
+        }
+
+        [Fact]
+        public async Task TryGetNewPostageBatchIdFromPostageRefAsync_AsksTheGatewayInDryModeForAnotherReference()
+        {
+            // Setup.
+            var batchId = PostageBatchId.FromString(new string('a', 64));
+            using var handler = new StubHttpMessageHandler(HttpStatusCode.OK, $"\"{batchId}\"");
+            using var httpClient = new HttpClient(handler);
+            var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient, isDryMode: true);
+
+            // Action.
+            var foundBatchId = await client.TryGetNewPostageBatchIdFromPostageRefAsync("batch-reference", TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal(batchId, foundBatchId);
+            Assert.Single(handler.RequestBodies);
+        }
+
         [Theory, MemberData(nameof(PostageRefAnswerTests))]
         public async Task TryGetNewPostageBatchIdFromPostageRefAsync_ReturnsBatchIdWhenGatewayHasOne(
             PostageRefAnswerTestElement test)
         {
             // Setup.
             using var httpClient = new HttpClient(new StubHttpMessageHandler(test.StatusCode, test.Body));
-            var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient);
+            var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient, isDryMode: false);
 
             // Action.
             var batchId = await client.TryGetNewPostageBatchIdFromPostageRefAsync("batch-reference", TestContext.Current.CancellationToken);
@@ -118,7 +155,7 @@ namespace Etherna.Sdk.Users.Gateway.Clients
             using var httpClient = new HttpClient(new StubHttpMessageHandler(
                 HttpStatusCode.Gone,
                 "\"The node refused the purchase with status 402\""));
-            var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient);
+            var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient, isDryMode: false);
 
             // Action.
             var exception = await Assert.ThrowsAsync<EthernaGatewayApiException>(
@@ -126,6 +163,38 @@ namespace Etherna.Sdk.Users.Gateway.Clients
 
             // Assert.
             Assert.Equal(410, exception.StatusCode);
+        }
+
+        [Theory]
+        [InlineData(nameof(IEthernaUserGatewayClient.BuyPostageBatchAsync))]
+        [InlineData(nameof(IEthernaUserGatewayClient.DefundResourceDownloadAsync))]
+        [InlineData(nameof(IEthernaUserGatewayClient.FundResourceDownloadAsync))]
+        [InlineData(nameof(IEthernaUserGatewayClient.RequireWelcomePackAsync))]
+        public async Task Writes_AskNothingToTheGatewayInDryMode(string methodName)
+        {
+            // Setup.
+            using var handler = new StubHttpMessageHandler(HttpStatusCode.OK, "true");
+            using var httpClient = new HttpClient(handler);
+            var client = new EthernaUserGatewayClient(Mock.Of<IEthernaOpenIdConnectClient>(), GatewayUrl, httpClient, isDryMode: true);
+            var cancellationToken = TestContext.Current.CancellationToken;
+            Func<Task> invokeMethod = methodName switch
+            {
+                nameof(IEthernaUserGatewayClient.BuyPostageBatchAsync) =>
+                    () => client.BuyPostageBatchAsync(BzzValue.FromInt32(1), PostageBatch.MinDepth, cancellationToken: cancellationToken),
+                nameof(IEthernaUserGatewayClient.DefundResourceDownloadAsync) =>
+                    async () => Assert.False(await client.DefundResourceDownloadAsync(SwarmReference.PlainZero, cancellationToken)),
+                nameof(IEthernaUserGatewayClient.FundResourceDownloadAsync) =>
+                    () => client.FundResourceDownloadAsync(SwarmReference.PlainZero, cancellationToken),
+                nameof(IEthernaUserGatewayClient.RequireWelcomePackAsync) =>
+                    () => client.RequireWelcomePackAsync(cancellationToken),
+                _ => throw new ArgumentOutOfRangeException(nameof(methodName))
+            };
+
+            // Action.
+            await invokeMethod();
+
+            // Assert.
+            Assert.Empty(handler.RequestBodies);
         }
     }
 }

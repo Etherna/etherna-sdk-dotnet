@@ -27,6 +27,13 @@ namespace Etherna.Sdk.Users.Gateway.Clients
 {
     public sealed class EthernaUserGatewayClient : IEthernaUserGatewayClient
     {
+        // Consts.
+        /// <summary>
+        /// The reference of a purchase in dry mode: the gateway references a purchase by a new ObjectId, never by
+        /// the zero one.
+        /// </summary>
+        private const string DryModePostageBatchReferenceId = "000000000000000000000000";
+
         // Fields.
         private readonly ResourcesClient generatedResourcesClient;
         private readonly SystemClient generatedSystemClient;
@@ -36,12 +43,14 @@ namespace Etherna.Sdk.Users.Gateway.Clients
         public EthernaUserGatewayClient(
             IEthernaOpenIdConnectClient authenticatedUser,
             Uri baseUrl,
-            HttpClient httpClient)
+            HttpClient httpClient,
+            bool isDryMode)
         {
             ArgumentNullException.ThrowIfNull(authenticatedUser);
             ArgumentNullException.ThrowIfNull(baseUrl);
 
             AuthenticatedUser = authenticatedUser;
+            IsDryMode = isDryMode;
             generatedResourcesClient = new(baseUrl.AbsoluteUri, httpClient);
             generatedSystemClient = new(baseUrl.AbsoluteUri, httpClient);
             generatedUsersClient = new(baseUrl.AbsoluteUri, httpClient);
@@ -49,6 +58,7 @@ namespace Etherna.Sdk.Users.Gateway.Clients
 
         // Properties.
         public IEthernaOpenIdConnectClient AuthenticatedUser { get; }
+        public bool IsDryMode { get; }
 
         // Methods.
         public async Task<IDictionary<SwarmReference, bool>> AreResourcesDownloadFundedAsync(
@@ -64,17 +74,23 @@ namespace Etherna.Sdk.Users.Gateway.Clients
             int depth,
             string? label = null,
             CancellationToken cancellationToken = default) =>
-            generatedUsersClient.BatchesPostAsync(depth, amount.ToPlurString(), label, cancellationToken);
+            IsDryMode
+                ? Task.FromResult(DryModePostageBatchReferenceId)
+                : generatedUsersClient.BatchesPostAsync(depth, amount.ToPlurString(), label, cancellationToken);
 
         public Task<bool> DefundResourceDownloadAsync(
             SwarmReference reference,
             CancellationToken cancellationToken = default) =>
-            generatedResourcesClient.OffersDeleteAsync(reference.ToString(), cancellationToken);
+            IsDryMode
+                ? Task.FromResult(false)
+                : generatedResourcesClient.OffersDeleteAsync(reference.ToString(), cancellationToken);
 
         public Task FundResourceDownloadAsync(
             SwarmReference reference,
             CancellationToken cancellationToken = default) =>
-            generatedResourcesClient.OffersPostAsync(reference.ToString(), cancellationToken);
+            IsDryMode
+                ? Task.CompletedTask
+                : generatedResourcesClient.OffersPostAsync(reference.ToString(), cancellationToken);
 
         public async Task<UserCredit> GetCurrentUserCreditAsync(
             CancellationToken cancellationToken = default) =>
@@ -100,12 +116,17 @@ namespace Etherna.Sdk.Users.Gateway.Clients
 
         public Task RequireWelcomePackAsync(
             CancellationToken cancellationToken = default) =>
-            generatedUsersClient.WelcomePostAsync(cancellationToken);
+            IsDryMode
+                ? Task.CompletedTask
+                : generatedUsersClient.WelcomePostAsync(cancellationToken);
 
         public async Task<PostageBatchId?> TryGetNewPostageBatchIdFromPostageRefAsync(
             string postageReferenceId,
             CancellationToken cancellationToken = default)
         {
+            if (IsDryMode && postageReferenceId == DryModePostageBatchReferenceId)
+                return PostageBatchId.Zero;
+
             try
             {
                 return await generatedSystemClient.PostageBatchRefAsync(

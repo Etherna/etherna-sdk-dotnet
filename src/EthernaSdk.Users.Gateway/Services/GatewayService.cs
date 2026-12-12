@@ -31,12 +31,7 @@ using SwarmFeedType = Etherna.SwarmSdk.Models.SwarmFeedType;
 
 namespace Etherna.Sdk.Users.Gateway.Services
 {
-    public sealed class GatewayService(
-        IEthernaUserGatewayClient ethernaGatewayClient,
-        ISwarmClient swarmClient,
-        TimeProvider? timeProvider = null,
-        ILogger<GatewayService>? logger = null)
-        : IGatewayService
+    public sealed class GatewayService : IGatewayService
     {
         // Consts.
         public static readonly TimeSpan BatchCheckTimeSpan = new(0, 0, 0, 5);
@@ -44,10 +39,39 @@ namespace Etherna.Sdk.Users.Gateway.Services
         public static readonly TimeSpan BatchUsableTimeout = new(0, 0, 15, 0);
 
         // Fields.
-        private readonly ILogger<GatewayService> logger = logger ?? NullLogger<GatewayService>.Instance;
-        private readonly TimeProvider timeProvider = timeProvider ?? TimeProvider.System;
+        private readonly IEthernaUserGatewayClient ethernaGatewayClient;
+        private readonly ILogger<GatewayService> logger;
+        private readonly ISwarmClient swarmClient;
+        private readonly TimeProvider timeProvider;
+
+        // Constructor.
+        /// <exception cref="ArgumentException">One of the two clients is in dry mode, and the other is not.</exception>
+        public GatewayService(
+            IEthernaUserGatewayClient ethernaGatewayClient,
+            ISwarmClient swarmClient,
+            TimeProvider? timeProvider = null,
+            ILogger<GatewayService>? logger = null)
+        {
+            ArgumentNullException.ThrowIfNull(ethernaGatewayClient);
+            ArgumentNullException.ThrowIfNull(swarmClient);
+
+            // The service is in the dry mode of its clients, so they have to agree on it: under a service not in dry
+            // mode, a dry gateway client would answer purchases and fundings that never happened.
+            if (ethernaGatewayClient.IsDryMode != swarmClient.IsDryMode)
+                throw new ArgumentException(
+                    ethernaGatewayClient.IsDryMode
+                        ? "The gateway client is in dry mode, and the swarm client is not"
+                        : "The swarm client is in dry mode, and the gateway client is not",
+                    nameof(ethernaGatewayClient));
+
+            this.ethernaGatewayClient = ethernaGatewayClient;
+            this.logger = logger ?? NullLogger<GatewayService>.Instance;
+            this.swarmClient = swarmClient;
+            this.timeProvider = timeProvider ?? TimeProvider.System;
+        }
 
         // Properties.
+        public bool IsDryMode => swarmClient.IsDryMode;
         public bool IsResourceDownloadFundingSupported => swarmClient.ApiCompatibility != SwarmClients.Bee;
 
         // Methods.
@@ -70,7 +94,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 throw new ArgumentException($"Postage depth must be at least {PostageBatch.MinDepth}");
 
             // In dry mode no batch is bought, and there is none to wait for.
-            if (swarmClient.IsDryMode)
+            if (IsDryMode)
             {
                 logger.DryModeSkippedPostageBatchPurchase(depth, amount);
 
@@ -194,7 +218,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
             CancellationToken cancellationToken = default)
         {
             ThrowIfResourceDownloadFundingNotSupported();
-            if (swarmClient.IsDryMode)
+            if (IsDryMode)
             {
                 logger.DryModeSkippedResourceDownloadDefunding(reference);
                 return Task.FromResult(false);
@@ -221,7 +245,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
             CancellationToken cancellationToken = default)
         {
             ThrowIfResourceDownloadFundingNotSupported();
-            if (swarmClient.IsDryMode)
+            if (IsDryMode)
             {
                 logger.DryModeSkippedResourceDownloadFunding(reference);
                 return Task.CompletedTask;
