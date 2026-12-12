@@ -22,6 +22,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using RedundancyLevel = Etherna.SwarmSdk.Models.RedundancyLevel;
@@ -45,6 +46,9 @@ namespace Etherna.Sdk.Users.Gateway.Services
         // Fields.
         private readonly ILogger<GatewayService> logger = logger ?? NullLogger<GatewayService>.Instance;
         private readonly TimeProvider timeProvider = timeProvider ?? TimeProvider.System;
+
+        // Properties.
+        public bool IsResourceDownloadFundingSupported => swarmClient.ApiCompatibility != SwarmClients.Bee;
 
         // Methods.
         public async Task<(PostageBatchId BatchId, EthTxHash TxHash)> BuyPostageBatchAsync(
@@ -189,8 +193,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
             SwarmReference reference,
             CancellationToken cancellationToken = default)
         {
-            if (swarmClient.ApiCompatibility == SwarmClients.Bee)
-                throw new NotSupportedException();
+            ThrowIfResourceDownloadFundingNotSupported();
             if (swarmClient.IsDryMode)
             {
                 logger.DryModeSkippedResourceDownloadDefunding(reference);
@@ -217,8 +220,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
             SwarmReference reference,
             CancellationToken cancellationToken = default)
         {
-            if (swarmClient.ApiCompatibility == SwarmClients.Bee)
-                throw new NotSupportedException();
+            ThrowIfResourceDownloadFundingNotSupported();
             if (swarmClient.IsDryMode)
             {
                 logger.DryModeSkippedResourceDownloadFunding(reference);
@@ -261,6 +263,13 @@ namespace Etherna.Sdk.Users.Gateway.Services
             SwarmHash hash,
             CancellationToken cancellationToken = default) =>
             swarmClient.GetChunkStreamAsync(hash, cancellationToken: cancellationToken);
+
+        public async Task<SwarmReference[]> GetDownloadFundedResourcesAsync(CancellationToken cancellationToken = default)
+        {
+            ThrowIfResourceDownloadFundingNotSupported();
+            return (await ethernaGatewayClient.GetDownloadFundedResourcesByUserAsync(cancellationToken).ConfigureAwait(false))
+                .ToArray();
+        }
 
         public Task<FileResponse> GetFileAsync(
             SwarmAddress address,
@@ -488,5 +497,12 @@ namespace Etherna.Sdk.Users.Gateway.Services
                 presignedPostageStamp: presignedPostageStamp,
                 pin: pin,
                 cancellationToken: cancellationToken);
+
+        // Helpers.
+        private void ThrowIfResourceDownloadFundingNotSupported()
+        {
+            if (!IsResourceDownloadFundingSupported)
+                throw new NotSupportedException("The node doesn't fund the download traffic of resources");
+        }
     }
 }

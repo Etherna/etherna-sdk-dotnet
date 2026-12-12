@@ -24,11 +24,12 @@ namespace Etherna.Sdk.Users.Gateway.Clients
     public interface IEthernaUserGatewayClient : IEthernaUserClient
     {
         // Methods.
-        /// <param name="resourceHashes">The swarm resource hashes list</param>
+        /// <param name="references">The swarm resource references</param>
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <returns>Whether the download traffic of each resource is funded, by its reference</returns>
         /// <exception cref="EthernaGatewayApiException">A server side error occurred.</exception>
-        Task<IDictionary<SwarmHash, bool>> AreResourcesDownloadFundedAsync(
-            IEnumerable<SwarmHash> resourceHashes,
+        Task<IDictionary<SwarmReference, bool>> AreResourcesDownloadFundedAsync(
+            IEnumerable<SwarmReference> references,
             CancellationToken cancellationToken = default);
 
         /// <summary>Buy a new postage batch.</summary>
@@ -44,14 +45,18 @@ namespace Etherna.Sdk.Users.Gateway.Clients
             string? label = null,
             CancellationToken cancellationToken = default);
 
-        /// <param name="hash">The swarm resource hash</param>
+        /// <param name="reference">The swarm resource reference, whole, as it was funded</param>
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <exception cref="EthernaGatewayApiException">A server side error occurred.</exception>
         Task<bool> DefundResourceDownloadAsync(
             SwarmReference reference,
             CancellationToken cancellationToken = default);
 
-        /// <param name="hash">The swarm resource hash</param>
+        /// <remarks>
+        /// The gateway funds a download when the reference the download requests is the funded one: an encrypted
+        /// resource is funded by its whole reference, with its key, since its hash alone matches no download.
+        /// </remarks>
+        /// <param name="reference">The swarm resource reference, whole, as its downloads request it</param>
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <exception cref="EthernaGatewayApiException">A server side error occurred.</exception>
         Task FundResourceDownloadAsync(
@@ -67,14 +72,15 @@ namespace Etherna.Sdk.Users.Gateway.Clients
         Task<XDaiValue> GetDownloadBytePriceAsync(CancellationToken cancellationToken = default);
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <returns>The references of the resources whose download traffic the current user funds, as they were funded</returns>
         /// <exception cref="EthernaGatewayApiException">A server side error occurred.</exception>
-        Task<IEnumerable<SwarmHash>> GetDownloadFundedResourcesByUserAsync(CancellationToken cancellationToken = default);
+        Task<IEnumerable<SwarmReference>> GetDownloadFundedResourcesByUserAsync(CancellationToken cancellationToken = default);
 
-        /// <param name="hash">The swarm resource hash</param>
+        /// <param name="reference">The swarm resource reference</param>
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <exception cref="EthernaGatewayApiException">A server side error occurred.</exception>
         Task<IEnumerable<string>> GetUsersFundingResourceDownloadAsync(
-            SwarmHash hash,
+            SwarmReference reference,
             CancellationToken cancellationToken = default);
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>

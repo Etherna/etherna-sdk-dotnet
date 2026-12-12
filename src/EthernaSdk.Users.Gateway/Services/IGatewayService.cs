@@ -22,6 +22,15 @@ namespace Etherna.Sdk.Users.Gateway.Services
 {
     public interface IGatewayService
     {
+        // Properties.
+        /// <summary>
+        /// Whether the node funds the download traffic of resources, and lists the funded ones: the Etherna
+        /// Gateway does, a Bee node doesn't. When it doesn't, <see cref="DefundResourceDownloadAsync"/>,
+        /// <see cref="FundResourceDownloadAsync"/> and <see cref="GetDownloadFundedResourcesAsync"/> throw
+        /// <see cref="NotSupportedException"/>.
+        /// </summary>
+        bool IsResourceDownloadFundingSupported { get; }
+
         // Methods.
         /// <summary>Buy a new postage batch, and wait until it is usable.</summary>
         /// <remarks>In dry mode no batch is bought: the callbacks are invoked, and the zero batch ID is returned.</remarks>
@@ -60,6 +69,12 @@ namespace Etherna.Sdk.Users.Gateway.Services
             RedundancyLevel? redundancyLevel = null,
             CancellationToken cancellationToken = default);
 
+        /// <summary>Stop funding the download traffic of a resource for all users.</summary>
+        /// <remarks>In dry mode nothing is defunded, and false is returned.</remarks>
+        /// <param name="reference">Swarm resource reference, whole, as it was funded</param>
+        /// <returns>Whether the current user was funding the resource</returns>
+        /// <exception cref="Etherna.Sdk.Gateway.GenClients.EthernaGatewayApiException">A server side error occurred.</exception>
+        /// <exception cref="NotSupportedException">The node doesn't fund the download traffic of resources (<see cref="IsResourceDownloadFundingSupported"/>).</exception>
         Task<bool> DefundResourceDownloadAsync(
             SwarmReference reference,
             CancellationToken cancellationToken = default);
@@ -83,10 +98,15 @@ namespace Etherna.Sdk.Users.Gateway.Services
             ulong? gasLimit = null,
             CancellationToken cancellationToken = default);
         
-        /// <summary>
-        /// Offer the content to all users.
-        /// </summary>
-        /// <param name="hash">Resource hash</param>
+        /// <summary>Fund the download traffic of a resource for all users.</summary>
+        /// <remarks>
+        /// The gateway funds a download when the reference the download requests is the funded one: an encrypted
+        /// resource is funded by its whole reference, with its key, since its hash alone matches no download.
+        /// In dry mode nothing is funded.
+        /// </remarks>
+        /// <param name="reference">Swarm resource reference, whole, as its downloads request it</param>
+        /// <exception cref="Etherna.Sdk.Gateway.GenClients.EthernaGatewayApiException">A server side error occurred.</exception>
+        /// <exception cref="NotSupportedException">The node doesn't fund the download traffic of resources (<see cref="IsResourceDownloadFundingSupported"/>).</exception>
         Task FundResourceDownloadAsync(
             SwarmReference reference,
             CancellationToken cancellationToken = default);
@@ -139,6 +159,12 @@ namespace Etherna.Sdk.Users.Gateway.Services
         Task<Stream> GetChunkStreamAsync(
             SwarmHash hash,
             CancellationToken cancellationToken = default);
+
+        /// <summary>Get the resources whose download traffic the current user funds.</summary>
+        /// <returns>The references of the funded resources, as they were funded</returns>
+        /// <exception cref="Etherna.Sdk.Gateway.GenClients.EthernaGatewayApiException">A server side error occurred.</exception>
+        /// <exception cref="NotSupportedException">The node doesn't fund the download traffic of resources (<see cref="IsResourceDownloadFundingSupported"/>).</exception>
+        Task<SwarmReference[]> GetDownloadFundedResourcesAsync(CancellationToken cancellationToken = default);
 
         /// <summary>Get file or index document from a collection of files</summary>
         /// <param name="address">Swarm address of content</param>

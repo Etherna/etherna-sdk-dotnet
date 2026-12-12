@@ -122,8 +122,8 @@ namespace Etherna.Sdk.AotCompatibility
             // A collection request body, and a dictionary response.
             var handler = new CannedJsonHandler($$"""{"{{Hash}}":true}""");
             var funded = await new EthernaUserGatewayClient(authenticatedUser, ServiceUrl, new HttpClient(handler))
-                .AreResourcesDownloadFundedAsync([SwarmHash.FromString(Hash)]).ConfigureAwait(false);
-            Expect(funded.Count == 1 && funded[SwarmHash.FromString(Hash)], "Unexpected funded resources.");
+                .AreResourcesDownloadFundedAsync([SwarmReference.FromString(Hash)]).ConfigureAwait(false);
+            Expect(funded.Count == 1 && funded[SwarmReference.FromString(Hash)], "Unexpected funded resources.");
 
             return $"request body {handler.Requests.Single().Body}, {funded.Count} funded resource";
         }
