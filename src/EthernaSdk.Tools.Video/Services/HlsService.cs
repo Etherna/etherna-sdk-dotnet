@@ -164,14 +164,34 @@ namespace Etherna.Sdk.Tools.Video.Services
         private static SwarmAddress? CombinePlaylistAddress(SwarmAddress? playlistAddress, string uri) =>
             playlistAddress is null ?
                 (SwarmAddress?)null : //a bare null would be read as a string, which converts to an address
-                SwarmUri.Combine(GetPlaylistDirectory(playlistAddress.Value), uri).ToSwarmAddress();
+                CombineSwarmPlaylistUri(GetPlaylistDirectory(playlistAddress.Value), uri);
 
         private static UUri CombinePlaylistUri(UUri playlistDirectory, string uri) => playlistDirectory switch
         {
             BasicUUri basicDirectory => BasicUUri.Combine(basicDirectory, uri),
-            SwarmUUri swarmDirectory => SwarmUUri.Combine(swarmDirectory, uri),
+            SwarmUUri => new SwarmUUri(
+                CombineSwarmPlaylistUri(SwarmAddress.FromString(playlistDirectory.OriginalUri), uri),
+                UUriKind.OnlineAbsolute),
             _ => throw new InvalidOperationException()
         };
+
+        // A player resolves the uris of a playlist as uri references (RFC 3986, 5.2), and a Swarm address has no
+        // scheme: on Swarm, a uri with a reference as first segment is a relative path too, appended to the directory
+        // of the playlist in its manifest, and not the address of another manifest. A uri with a scheme leads a player
+        // out of the manifest, to another host, and a rooted one (a "//host" one too) to the root of the host, above
+        // the path of the manifest on a gateway ("/bzz/<reference>/"): there the files of the video are not on Swarm.
+        private static SwarmAddress CombineSwarmPlaylistUri(SwarmAddress playlistDirectory, string uri)
+        {
+            var schemeEnd = uri.IndexOf(':', StringComparison.Ordinal);
+            if (schemeEnd > 0 && Uri.CheckSchemeName(uri[..schemeEnd]))
+                throw new InvalidOperationException(
+                    $"The playlist in {playlistDirectory} on Swarm lists a uri of scheme {uri[..schemeEnd]}, out of its manifest");
+            if (uri.StartsWith('/'))
+                throw new InvalidOperationException(
+                    $"The playlist in {playlistDirectory} on Swarm lists a rooted uri, out of its manifest on a gateway");
+
+            return SwarmUri.Combine(playlistDirectory, new SwarmUri(uri, UriKind.Relative)).ToSwarmAddress();
+        }
 
         private static SwarmAddress GetPlaylistDirectory(SwarmAddress playlistAddress) =>
             new(playlistAddress.Reference,

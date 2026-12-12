@@ -811,6 +811,135 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Contains("stream 1 ", exception.Message, StringComparison.Ordinal);
         }
 
+        [Theory]
+        [InlineData("https://cdn.example.com/360p/playlist.m3u8", "scheme https")]
+        [InlineData("/360p/playlist.m3u8", "rooted uri")]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_RefusesAUriOutOfTheManifestOfASwarmPlaylist(
+            string streamUri,
+            string expectedMessagePart)
+        {
+            // Setup.
+            var chunkStore = new MemoryChunkStore();
+            var rootReference = await UploadManifestHelper(
+                chunkStore,
+                [("videos/master.m3u8", SwarmReference.FromString(1.ToString("x64", CultureInfo.InvariantCulture)))]);
+            var swarmUFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object)
+                .UseSwarmUFiles(BuildSwarmClientHelper(chunkStore, new Dictionary<SwarmAddress, string>
+                {
+                    [new SwarmAddress(rootReference, "videos/master.m3u8")] =
+                        $"""
+                        #EXTM3U
+                        #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360
+                        {streamUri}
+                        """
+                }));
+            var hlsService = new HlsService(swarmUFileProvider);
+            var masterAddress = new SwarmAddress(rootReference, "videos/master.m3u8");
+            var masterFile = await FileBase.BuildFromUFileAsync(
+                swarmUFileProvider.BuildNewUFile(new SwarmUUri(masterAddress)));
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile);
+            Assert.NotNull(masterPlaylist);
+
+            // Action.
+            //a player reading the playlist from a gateway would read the stream out of the manifest, where it is not
+            //on Swarm: on another host, or at the root of the one of the gateway
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
+                    TimeSpan.FromSeconds(12),
+                    masterFile,
+                    masterAddress,
+                    masterPlaylist,
+                    chunkStore));
+
+            // Assert.
+            Assert.Contains(expectedMessagePart, exception.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ResolvesAUriStartingWithAReferenceInTheManifestOfASwarmPlaylist()
+        {
+            // Setup.
+            //another manifest, with the files of an encoding at its root
+            var chunkStore = new MemoryChunkStore();
+            var otherManifestFiles = new[] { "720p/playlist.m3u8", "audio/playlist.m3u8", "init.mp4", "0.m4s" }
+                .Select((path, i) => (
+                    Path: path,
+                    Reference: SwarmReference.FromString((i + 101).ToString("x64", CultureInfo.InvariantCulture))))
+                .ToArray();
+            var otherReference = await UploadManifestHelper(chunkStore, otherManifestFiles);
+
+            //the playlists name each file by the reference of the other manifest, as its first segment
+            var masterPlaylistText =
+                $"""
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="audio",DEFAULT=YES,URI="{otherReference}/audio/playlist.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,AUDIO="aac"
+                {otherReference}/720p/playlist.m3u8
+                """;
+            var mediaPlaylistText =
+                $"""
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-TARGETDURATION:10
+                #EXT-X-MAP:URI="{otherReference}/init.mp4"
+                #EXTINF:9.009,
+                {otherReference}/0.m4s
+                #EXT-X-ENDLIST
+                """;
+
+            //the manifest of the master playlist, with the files where a player reading it from a gateway looks for
+            //them: in the directory of the playlist listing them, in this manifest
+            var swarmFiles = new (string Path, string Content)[]
+                {
+                    ("videos/master.m3u8", masterPlaylistText),
+                    ($"videos/{otherReference}/720p/playlist.m3u8", mediaPlaylistText),
+                    ($"videos/{otherReference}/720p/{otherReference}/init.mp4", "initialization section of 720p"),
+                    ($"videos/{otherReference}/720p/{otherReference}/0.m4s", "segment 0 of 720p"),
+                    ($"videos/{otherReference}/audio/playlist.m3u8", mediaPlaylistText),
+                    ($"videos/{otherReference}/audio/{otherReference}/init.mp4", "initialization section of audio"),
+                    ($"videos/{otherReference}/audio/{otherReference}/0.m4s", "segment 0 of audio")
+                }
+                .Select((f, i) => (
+                    f.Path,
+                    f.Content,
+                    Reference: SwarmReference.FromString((i + 1).ToString("x64", CultureInfo.InvariantCulture))))
+                .ToArray();
+            var rootReference = await UploadManifestHelper(chunkStore, swarmFiles.Select(f => (f.Path, f.Reference)));
+
+            var swarmUFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object)
+                .UseSwarmUFiles(BuildSwarmClientHelper(
+                    chunkStore,
+                    swarmFiles.Select(f => (Address: new SwarmAddress(rootReference, f.Path), f.Content))
+                        .Concat(otherManifestFiles.Select(f => (
+                            Address: new SwarmAddress(otherReference, f.Path),
+                            Content: f.Path.EndsWith(".m3u8", StringComparison.Ordinal) ? mediaPlaylistText : "media")))
+                        .ToDictionary(f => f.Address, f => f.Content)));
+            var hlsService = new HlsService(swarmUFileProvider);
+            var masterAddress = new SwarmAddress(rootReference, "videos/master.m3u8");
+            var masterFile = await FileBase.BuildFromUFileAsync(
+                swarmUFileProvider.BuildNewUFile(new SwarmUUri(masterAddress)));
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile);
+            Assert.NotNull(masterPlaylist);
+
+            // Action.
+            var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
+                TimeSpan.FromSeconds(12),
+                masterFile,
+                masterAddress,
+                masterPlaylist,
+                chunkStore);
+
+            // Assert.
+            //every file is the one of this manifest, with its reference and its size
+            Assert.Equal(
+                swarmFiles[1..].Select(f => (
+                    (UUri)new SwarmUUri($"{rootReference}/{f.Path}", UUriKind.OnlineAbsolute),
+                    (SwarmReference?)f.Reference,
+                    (long)Encoding.UTF8.GetByteCount(f.Content))),
+                GetEncodingFilesHelper(encoding).Select(f => (f.UUri, f.SwarmReference, f.ByteSize)));
+        }
+
         [Fact]
         public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ResolvesTheUrisOfAnOnlineMasterPlaylist()
         {
@@ -907,7 +1036,9 @@ namespace Etherna.Sdk.Tools.Video.Services
                 .ToArray();
             var rootReference = await UploadManifestHelper(chunkStore, swarmFiles.Select(f => (f.Path, f.Reference)));
             var swarmUFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object)
-                .UseSwarmUFiles(BuildSwarmClientHelper(chunkStore, swarmFiles.ToDictionary(f => f.Path, f => f.Content)));
+                .UseSwarmUFiles(BuildSwarmClientHelper(
+                    chunkStore,
+                    swarmFiles.ToDictionary(f => new SwarmAddress(rootReference, f.Path), f => f.Content)));
             var hlsService = new HlsService(swarmUFileProvider);
             var masterAddress = new SwarmAddress(rootReference, "videos/master.m3u8");
             var masterFile = await FileBase.BuildFromUFileAsync(
@@ -1115,10 +1246,9 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         private static ISwarmClient BuildSwarmClientHelper(
             IReadOnlyChunkStore chunkStore,
-            IReadOnlyDictionary<string, string> files)
+            IReadOnlyDictionary<SwarmAddress, string> files)
         {
-            byte[] GetContent(SwarmAddress address) =>
-                Encoding.UTF8.GetBytes(files[address.Path.TrimStart(SwarmAddress.Separator)]);
+            byte[] GetContent(SwarmAddress address) => Encoding.UTF8.GetBytes(files[address]);
             SwarmResponseHeaders GetHeaders(SwarmAddress address) =>
                 new(new Dictionary<string, IEnumerable<string>>
                 {
