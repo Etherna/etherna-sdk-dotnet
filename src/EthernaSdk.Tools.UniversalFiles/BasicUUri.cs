@@ -80,6 +80,14 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             return combined;
         }
 
+        /// <summary>
+        /// Build a uri with every uri kind allowed, the default of the constructor. A uri restricted to some kinds is
+        /// built with the constructor.
+        /// </summary>
+        /// <param name="uri">The uri</param>
+        /// <returns>The uri, with the kinds it can be</returns>
+        public static BasicUUri FromString(string uri) => new(uri);
+
         public static UUriKind GetUriKind(string uri)
         {
             ArgumentNullException.ThrowIfNull(uri);
@@ -108,6 +116,12 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
             return uriKind;
         }
+
+        // Implicit conversion operator methods.
+        /// <summary>
+        /// Convert a string to a uri with every uri kind allowed, as <see cref="FromString"/>.
+        /// </summary>
+        public static implicit operator BasicUUri(string uri) => FromString(uri);
 
         // Protected methods.
         protected internal override UUriKind GetUriKindHelper(string uri) => GetUriKind(uri);

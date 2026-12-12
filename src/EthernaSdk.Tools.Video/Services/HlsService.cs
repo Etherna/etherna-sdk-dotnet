@@ -168,8 +168,8 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         private static UUri CombinePlaylistUri(UUri playlistDirectory, string uri) => playlistDirectory switch
         {
-            BasicUUri basicDirectory => BasicUUri.Combine(basicDirectory, new BasicUUri(uri)),
-            SwarmUUri swarmDirectory => SwarmUUri.Combine(swarmDirectory, new SwarmUUri(uri)),
+            BasicUUri basicDirectory => BasicUUri.Combine(basicDirectory, uri),
+            SwarmUUri swarmDirectory => SwarmUUri.Combine(swarmDirectory, uri),
             _ => throw new InvalidOperationException()
         };
 

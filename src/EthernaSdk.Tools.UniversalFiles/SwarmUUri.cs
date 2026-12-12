@@ -19,6 +19,7 @@ using System.Linq;
 
 namespace Etherna.Sdk.Tools.UniversalFiles
 {
+    [SuppressMessage("Design", "CA1054:URI-like parameters should not be strings")]
     public class SwarmUUri(
         SwarmUri uri,
         UUriKind allowedUriKinds = UUriKind.All)
@@ -55,7 +56,14 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             return combined;
         }
 
-        [SuppressMessage("Design", "CA1054:URI-like parameters should not be strings")]
+        /// <summary>
+        /// Build a Swarm uri with every uri kind allowed, the default of the constructor. A uri restricted to some
+        /// kinds is built with the constructor.
+        /// </summary>
+        /// <param name="uri">The Swarm uri</param>
+        /// <returns>The uri, with the kind it is</returns>
+        public static SwarmUUri FromString(string uri) => new(uri);
+
         public static UUriKind GetUriKind(string uri)
         {
             ArgumentNullException.ThrowIfNull(uri);
@@ -63,7 +71,14 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 ? UUriKind.OnlineAbsolute
                 : UUriKind.OnlineRelative;
         }
-        
+
+        // Implicit conversion operator methods.
+        /// <summary>
+        /// Convert a string to a Swarm uri with every uri kind allowed, as <see cref="FromString"/>. A string converts
+        /// to a <see cref="SwarmUri"/> too, but C# doesn't chain two user-defined conversions.
+        /// </summary>
+        public static implicit operator SwarmUUri(string uri) => FromString(uri);
+
         // Protected methods.
         protected internal override UUriKind GetUriKindHelper(string uri) => GetUriKind(uri);
 
