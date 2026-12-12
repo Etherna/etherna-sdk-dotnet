@@ -23,6 +23,13 @@ namespace Etherna.Sdk.Users.Gateway.Clients
 {
     public interface IEthernaUserGatewayClient : IEthernaUserClient
     {
+        // Properties.
+        /// <summary>
+        /// Whether the client is in dry mode: its writes ask nothing to the gateway, and answer as their remarks
+        /// say, while its reads ask the gateway as usual.
+        /// </summary>
+        bool IsDryMode { get; }
+
         // Methods.
         /// <param name="references">The swarm resource references</param>
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
@@ -33,6 +40,10 @@ namespace Etherna.Sdk.Users.Gateway.Clients
             CancellationToken cancellationToken = default);
 
         /// <summary>Buy a new postage batch.</summary>
+        /// <remarks>
+        /// In dry mode no batch is bought: the reference returned gives the zero batch Id to
+        /// <see cref="TryGetNewPostageBatchIdFromPostageRefAsync"/>.
+        /// </remarks>
         /// <param name="amount">New postage batch amount</param>
         /// <param name="depth">New postage batch depth</param>
         /// <param name="label">New postage batch label</param>
@@ -45,8 +56,10 @@ namespace Etherna.Sdk.Users.Gateway.Clients
             string? label = null,
             CancellationToken cancellationToken = default);
 
+        /// <remarks>In dry mode nothing is defunded, and false is returned.</remarks>
         /// <param name="reference">The swarm resource reference, whole, as it was funded</param>
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
+        /// <returns>Whether the current user was funding the resource</returns>
         /// <exception cref="EthernaGatewayApiException">A server side error occurred.</exception>
         Task<bool> DefundResourceDownloadAsync(
             SwarmReference reference,
@@ -55,6 +68,7 @@ namespace Etherna.Sdk.Users.Gateway.Clients
         /// <remarks>
         /// The gateway funds a download when the reference the download requests is the funded one: an encrypted
         /// resource is funded by its whole reference, with its key, since its hash alone matches no download.
+        /// In dry mode nothing is funded.
         /// </remarks>
         /// <param name="reference">The swarm resource reference, whole, as its downloads request it</param>
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
@@ -87,10 +101,15 @@ namespace Etherna.Sdk.Users.Gateway.Clients
         /// <exception cref="EthernaGatewayApiException">A server side error occurred.</exception>
         Task<WelcomePack> GetWelcomePackInfoAsync(CancellationToken cancellationToken = default);
 
+        /// <remarks>In dry mode no welcome pack is required.</remarks>
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <exception cref="EthernaGatewayApiException">A server side error occurred.</exception>
         Task RequireWelcomePackAsync(CancellationToken cancellationToken = default);
 
+        /// <remarks>
+        /// In dry mode the reference returned by <see cref="BuyPostageBatchAsync"/> gives the zero batch Id,
+        /// without asking the gateway.
+        /// </remarks>
         /// <param name="postageReferenceId">Postage batch reference Id</param>
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <returns>New postage batch Id, or null when the gateway has none for the reference: the purchase is still pending, or the reference is unknown</returns>
