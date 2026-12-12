@@ -184,7 +184,8 @@ namespace Etherna.Sdk.AotCompatibility
             var chunksDirectory = Directory.CreateTempSubdirectory("etherna-sdk-aot-").FullName;
             try
             {
-                var personalData = new VideoManifestPersonalData("probeClient", "1.0", "probeSource", "probeVideo");
+                var personalData = new VideoManifestPersonalData(
+                    "probeClient", "1.0", "probeSource", "probeVideo", "probeChannel", "probePlaylist");
                 VideoManifest BuildManifest(SwarmReference? contentReference) => new(
                     1.78f,
                     new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
