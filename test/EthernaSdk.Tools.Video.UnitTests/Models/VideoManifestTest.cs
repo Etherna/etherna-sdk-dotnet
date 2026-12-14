@@ -97,6 +97,18 @@ namespace Etherna.Sdk.Tools.Video.Models
         }
         
         // Tests.
+        [Fact]
+        public void EqualInstancesHaveEqualHashCodes()
+        {
+            // Setup.
+            var manifest = BuildManifest();
+            var other = BuildManifest();
+
+            // Assert.
+            Assert.Equal(manifest, other);
+            Assert.Equal(manifest.GetHashCode(), other.GetHashCode());
+        }
+
         [Theory, MemberData(nameof(SerializeManifestTests))]
         public void SerializeManifest(SerializeManifestTestElement test)
         {
@@ -106,5 +118,31 @@ namespace Etherna.Sdk.Tools.Video.Models
             Assert.Equal(test.ExpectedPreviewResult, previewResult);
             Assert.Equal(test.ExpectedDetailResult, detailResult);
         }
+
+        // Helpers.
+        private static VideoManifest BuildManifest() =>
+            new(aspectRatio: 1.5f,
+                createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
+                description: "My description",
+                duration: TimeSpan.FromSeconds(42),
+                title: "I'm a title",
+                ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
+                personalData: "my personal data",
+                videoSources:
+                [
+                    new VideoManifestVideoSource(
+                        sourceRelativePath: "720p/playlist.m3u8",
+                        videoType: VideoType.Hls,
+                        quality: "720p",
+                        totalSourceSize: 45678,
+                        additionalFiles: [new("720p/0.ts", SwarmReference.PlainZero)],
+                        directContentReference: SwarmReference.PlainZero)
+                ],
+                thumbnail: new VideoManifestImage(
+                    aspectRatio: 1.5f,
+                    blurhash: "UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay",
+                    sources: [new VideoManifestImageSource("720.png", ImageType.Png, 720, SwarmReference.PlainZero)]),
+                captionSources: [new VideoManifestCaptionSource("English", "en", "en.vtt", SwarmReference.PlainZero)],
+                updatedAt: new DateTimeOffset(2024, 07, 12, 12, 01, 08, TimeSpan.Zero));
     }
 }
