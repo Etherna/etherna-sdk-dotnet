@@ -48,10 +48,15 @@ namespace Etherna.Sdk.Tools.Video.Models
                    ValidationErrors.SequenceEqual(other.ValidationErrors);
         }
 
-        public override int GetHashCode() =>
-            Reference.GetHashCode() ^
-            Manifest?.GetHashCode() ?? 0 ^
-            SchemaVersion?.GetHashCode() ?? 0 ^
-            ValidationErrors.GetHashCode();
+        public override int GetHashCode()
+        {
+            var hashCode = new HashCode();
+            hashCode.Add(Reference);
+            hashCode.Add(Manifest);
+            hashCode.Add(SchemaVersion);
+            foreach (var validationError in ValidationErrors)
+                hashCode.Add(validationError);
+            return hashCode.ToHashCode();
+        }
     }
 }

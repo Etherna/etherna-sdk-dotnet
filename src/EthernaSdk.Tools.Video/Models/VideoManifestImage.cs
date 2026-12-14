@@ -41,9 +41,14 @@ namespace Etherna.Sdk.Tools.Video.Models
                    Sources.SequenceEqual(other.Sources);
         }
 
-        public override int GetHashCode() =>
-            AspectRatio.GetHashCode() ^
-            string.GetHashCode(Blurhash, StringComparison.Ordinal) ^
-            Sources.GetHashCode();
+        public override int GetHashCode()
+        {
+            var hashCode = new HashCode();
+            hashCode.Add(AspectRatio);
+            hashCode.Add(Blurhash, StringComparer.Ordinal);
+            foreach (var source in Sources)
+                hashCode.Add(source);
+            return hashCode.ToHashCode();
+        }
     }
 }

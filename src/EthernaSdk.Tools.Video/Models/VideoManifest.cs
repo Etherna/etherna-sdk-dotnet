@@ -78,18 +78,26 @@ namespace Etherna.Sdk.Tools.Video.Models
                    VideoSources.SequenceEqual(other.VideoSources);
         }
 
-        public override int GetHashCode() =>
-            AspectRatio.GetHashCode() ^
-            CaptionSources.GetHashCode() ^
-            CreatedAt.GetHashCode() ^
-            string.GetHashCode(Description, StringComparison.Ordinal) ^
-            Duration.GetHashCode() ^
-            string.GetHashCode(Title, StringComparison.Ordinal) ^
-            OwnerEthAddress.GetHashCode() ^
-            PersonalData?.GetHashCode() ?? 0 ^
-            string.GetHashCode(PersonalDataRaw, StringComparison.Ordinal) ^
-            Thumbnail?.GetHashCode() ?? 0 ^
-            VideoSources.GetHashCode();
+        public override int GetHashCode()
+        {
+            // UpdatedAt is left out: it can be set, and the hash code of an instance must not change while a set
+            // holds it.
+            var hashCode = new HashCode();
+            hashCode.Add(AspectRatio);
+            foreach (var captionSource in CaptionSources)
+                hashCode.Add(captionSource);
+            hashCode.Add(CreatedAt);
+            hashCode.Add(Description, StringComparer.Ordinal);
+            hashCode.Add(Duration);
+            hashCode.Add(Title, StringComparer.Ordinal);
+            hashCode.Add(OwnerEthAddress);
+            hashCode.Add(PersonalData);
+            hashCode.Add(PersonalDataRaw, StringComparer.Ordinal);
+            hashCode.Add(Thumbnail);
+            foreach (var videoSource in VideoSources)
+                hashCode.Add(videoSource);
+            return hashCode.ToHashCode();
+        }
         
         public string SerializeDetailsManifest()
         {

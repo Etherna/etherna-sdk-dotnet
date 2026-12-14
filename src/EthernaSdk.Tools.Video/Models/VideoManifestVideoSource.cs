@@ -94,15 +94,20 @@ namespace Etherna.Sdk.Tools.Video.Models
                    AdditionalFiles.SequenceEqual(other.AdditionalFiles);
         }
 
-        public override int GetHashCode() =>
-            ContentSwarmReference.GetHashCode() ^
-            string.GetHashCode(FileName, StringComparison.Ordinal) ^
-            string.GetHashCode(MimeContentType, StringComparison.Ordinal) ^
-            string.GetHashCode(Quality, StringComparison.Ordinal) ^
-            string.GetHashCode(SourceRelativePath, StringComparison.Ordinal) ^
-            TotalSourceSize.GetHashCode() ^
-            VideoType.GetHashCode() ^
-            AdditionalFiles.GetHashCode();
+        public override int GetHashCode()
+        {
+            var hashCode = new HashCode();
+            hashCode.Add(ContentSwarmReference);
+            hashCode.Add(FileName, StringComparer.Ordinal);
+            hashCode.Add(MimeContentType, StringComparer.Ordinal);
+            hashCode.Add(Quality, StringComparer.Ordinal);
+            hashCode.Add(SourceRelativePath, StringComparer.Ordinal);
+            hashCode.Add(TotalSourceSize);
+            hashCode.Add(VideoType);
+            foreach (var additionalFile in AdditionalFiles)
+                hashCode.Add(additionalFile);
+            return hashCode.ToHashCode();
+        }
         
         // Static methods.
         public static string GetManifestVideoSourceBaseDirectory(VideoType videoType) =>
