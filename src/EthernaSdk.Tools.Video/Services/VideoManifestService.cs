@@ -52,13 +52,17 @@ namespace Etherna.Sdk.Tools.Video.Services
             VideoManifest manifest,
             string chunksDirectory,
             bool createDirectory = true,
-            IPostageStampIssuer? postageStampIssuer = null,
+            IPostageStamper? postageStamper = null,
             ushort compactLevel = 0)
         {
             ArgumentNullException.ThrowIfNull(manifest);
             
-            //every chunk of the manifest is counted in the same buckets, so the compaction spreads them all
-            postageStampIssuer ??= new PostageStampIssuer(PostageBatch.MaxDepthInstance);
+            //every chunk of the manifest is stamped by the same stamper, and counted in the same buckets, so the
+            //compaction spreads them all, and a chunk that repeats across the files is counted once
+            postageStamper ??= new PostageStamper(
+                new FakeSigner(),
+                new PostageStampIssuer(PostageBatch.MaxDepthInstance),
+                new MemoryStampStore());
             
             // Serialize manifest.
             var previewManifest = manifest.SerializePreviewManifest();
@@ -74,22 +78,18 @@ namespace Etherna.Sdk.Tools.Video.Services
                     chunksDirectory,
                     createDirectory),
                 previewManifestByteArray,
-                postageStampIssuer,
+                postageStamper,
                 compactLevel).ConfigureAwait(false);
             var detailsManifestHash = await chunkService.WriteDataChunksAsync(
                 new LocalDirectoryChunkStore(
                     chunksDirectory,
                     createDirectory),
                 detailsManifestByteArray,
-                postageStampIssuer,
+                postageStamper,
                 compactLevel).ConfigureAwait(false);
             
             // Create mantaray root manifest.
             var chunkStore = new LocalDirectoryChunkStore(chunksDirectory, createDirectory);
-            var postageStamper = new PostageStamper(
-                new FakeSigner(),
-                postageStampIssuer,
-                new MemoryStampStore());
             var mantarayManifest = new WritableMantarayManifest(
                 chunkStore,
                 postageStamper,

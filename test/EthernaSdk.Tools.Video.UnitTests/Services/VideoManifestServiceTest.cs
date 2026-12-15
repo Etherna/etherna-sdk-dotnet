@@ -19,6 +19,7 @@ using Etherna.SwarmSdk;
 using Etherna.SwarmSdk.Hashing;
 using Etherna.SwarmSdk.Hashing.Pipeline;
 using Etherna.SwarmSdk.Hashing.Postage;
+using Etherna.SwarmSdk.Hashing.Signer;
 using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Services;
@@ -410,7 +411,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             var result = await videoManifestService.CreateVideoManifestChunksAsync(
                 BuildVideoManifestHelper(),
                 chunkDirectory.FullName,
-                postageStampIssuer: stampIssuer,
+                postageStamper: new PostageStamper(new FakeSigner(), stampIssuer, new MemoryStampStore()),
                 compactLevel: 64);
 
             // Assert.
@@ -462,6 +463,37 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Contains(result.ToString(), logEvent.Message, StringComparison.Ordinal);
             Assert.Contains(chunkDirectory.FullName, logEvent.Message, StringComparison.Ordinal);
             
+            // Cleanup.
+            Directory.Delete(chunkDirectory.FullName, true);
+        }
+
+        [Fact]
+        public async Task CreateVideoManifestChunksAsyncCountsOnceTheChunksAnEarlierCallHasStamped()
+        {
+            // Setup.
+            var videoManifestService = new VideoManifestService(new ChunkService());
+            var postageStamper = new PostageStamper(
+                new FakeSigner(),
+                new PostageStampIssuer(PostageBatch.MaxDepthInstance),
+                new MemoryStampStore());
+            var chunkDirectory = Directory.CreateTempSubdirectory();
+
+            // Action.
+            //the same manifest written twice with the same stamper: its chunks are the ones of the first call
+            await videoManifestService.CreateVideoManifestChunksAsync(
+                BuildVideoManifestHelper(),
+                chunkDirectory.FullName,
+                postageStamper: postageStamper);
+            await videoManifestService.CreateVideoManifestChunksAsync(
+                BuildVideoManifestHelper(),
+                chunkDirectory.FullName,
+                postageStamper: postageStamper);
+
+            // Assert.
+            Assert.Equal(
+                Directory.GetFiles(chunkDirectory.FullName).Length,
+                postageStamper.StampIssuer.Buckets.TotalChunks);
+
             // Cleanup.
             Directory.Delete(chunkDirectory.FullName, true);
         }

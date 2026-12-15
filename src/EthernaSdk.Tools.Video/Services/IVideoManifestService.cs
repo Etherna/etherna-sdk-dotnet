@@ -31,8 +31,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// <param name="manifest">The video manifest</param>
         /// <param name="chunksDirectory">The directory of the chunks</param>
         /// <param name="createDirectory">True to create the directory when it doesn't exist</param>
-        /// <param name="postageStampIssuer">The issuer counting the chunks in the buckets of the postage batch, a new
-        /// one when null</param>
+        /// <param name="postageStamper">The stamper of the chunks, whose issuer counts them in the buckets of the
+        /// postage batch, a new one when null. Calls sharing one count once a chunk they repeat</param>
         /// <param name="compactLevel">The compaction level [0, 65535], 0 for none: the keys tried per chunk to place
         /// it in the bucket of the issuer with fewer collisions</param>
         /// <returns>The reference of the manifest</returns>
@@ -41,7 +41,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             VideoManifest manifest,
             string chunksDirectory,
             bool createDirectory = true,
-            IPostageStampIssuer? postageStampIssuer = null,
+            IPostageStamper? postageStamper = null,
             ushort compactLevel = 0);
 
         /// <summary>
