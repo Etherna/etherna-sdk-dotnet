@@ -31,7 +31,9 @@ namespace Etherna.Sdk.Users.Index.Clients
     public class EthernaUserIndexClientTest
     {
         // Consts.
+        private const string BatchId = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
         private const string ManifestReference = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        private const string OwnerAddress = "0x7cd4878e21d9ce3da6611ae27a1b73827af81374";
         private const string V1ThumbnailReference = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
         // Classes.
@@ -125,6 +127,58 @@ namespace Etherna.Sdk.Users.Index.Clients
             var (_, v1Source) = Assert.Single(videos[1].Thumbnail.Sources);
             Assert.Equal(SwarmReference.FromString(V1ThumbnailReference), v1Source.ContentSwarmReference);
             Assert.Equal(720, v1Source.Width);
+        }
+
+        [Fact]
+        public async Task GetVideosByOwnerAsync_ReadsAVideoWithoutPostageBatch()
+        {
+            // Setup.
+            //the index gives no batch id for a video published without postage batch
+            using var handler = new CannedJsonHandler(
+                $$"""
+                {
+                  "currentPage": 0,
+                  "elements": [
+                    {
+                      "id": "videoWithoutBatch",
+                      "batchId": null,
+                      "creationDateTime": "2023-05-01T10:00:00+00:00",
+                      "lastValidManifest": null,
+                      "ownerAddress": "{{OwnerAddress}}",
+                      "totDownvotes": 0,
+                      "totUpvotes": 0
+                    },
+                    {
+                      "id": "videoWithBatch",
+                      "batchId": "{{BatchId}}",
+                      "creationDateTime": "2026-05-01T10:00:00+00:00",
+                      "lastValidManifest": null,
+                      "ownerAddress": "{{OwnerAddress}}",
+                      "totDownvotes": 0,
+                      "totUpvotes": 0
+                    }
+                  ],
+                  "maxPage": 0,
+                  "pageSize": 100,
+                  "totalElements": 2
+                }
+                """);
+            using var httpClient = new HttpClient(handler);
+            var indexClient = new EthernaUserIndexClient(
+                Mock.Of<IEthernaOpenIdConnectClient>(),
+                new Uri("https://index.example/"),
+                httpClient);
+
+            // Action.
+            var result = await indexClient.GetVideosByOwnerAsync(
+                OwnerAddress,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            // Assert.
+            var videos = result.Elements.ToArray();
+            Assert.Equal(["videoWithoutBatch", "videoWithBatch"], videos.Select(v => v.Id));
+            Assert.Null(videos[0].BatchId);
+            Assert.Equal(PostageBatchId.FromString(BatchId), videos[1].BatchId);
         }
     }
 }
