@@ -391,7 +391,8 @@ namespace Etherna.Sdk.Users.Index.Clients
             VideoManifestPersonalData.TryDeserialize(videoDto.LastValidManifest?.PersonalData, out var personalData);
             return new IndexedVideo(
                 id: videoDto.Id!,
-                batchId: videoDto.BatchId,
+                //a video published without postage batch has none, although the generated dto declares it not nullable
+                batchId: videoDto.BatchId is null ? (PostageBatchId?)null : PostageBatchId.FromString(videoDto.BatchId),
                 creationDateTime: videoDto.CreationDateTime,
                 currentVoteValue: videoDto.CurrentVoteValue.HasValue ?
                     Enum.Parse<VoteValue>(videoDto.CurrentVoteValue.Value.ToString()) : null,
