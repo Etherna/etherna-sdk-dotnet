@@ -65,6 +65,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     streamSwarmAddress,
                     height,
                     width,
+                    stream.Codecs,
                     chunkStore).ConfigureAwait(false);
                 
                 variants.Add(variant);
@@ -111,6 +112,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             SwarmAddress? streamPlaylistSwarmAddress,
             int height,
             int width,
+            string? codecs,
             IReadOnlyChunkStore chunkStore)
         {
             ArgumentNullException.ThrowIfNull(streamPlaylistFile);
@@ -119,7 +121,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 streamPlaylistFile,
                 await BuildMediaFilesAsync(streamPlaylistFile, streamPlaylistSwarmAddress, chunkStore).ConfigureAwait(false),
                 height,
-                width);
+                width,
+                codecs);
         }
 
         public async Task<HlsMasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(FileBase hlsPlaylist)

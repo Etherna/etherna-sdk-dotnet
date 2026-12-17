@@ -26,20 +26,27 @@ namespace Etherna.Sdk.Tools.Video.Models
             FileBase hlsStreamPlaylistFile,
             FileBase[] mediaFiles,
             int height,
-            int width)
+            int width,
+            string? codecs)
             : base(height, width)
         {
             ArgumentNullException.ThrowIfNull(hlsStreamPlaylistFile);
             ArgumentNullException.ThrowIfNull(mediaFiles);
             if (mediaFiles.Length == 0)
                 throw new ArgumentException("Media files list can't be empty");
-            
+
+            Codecs = codecs;
             EntryFile = hlsStreamPlaylistFile;
             MediaFiles = Array.AsReadOnly(mediaFiles);
             TotalByteSize = hlsStreamPlaylistFile.ByteSize + mediaFiles.Sum(s => s.ByteSize);
         }
 
         // Properties.
+        /// <summary>
+        /// The codecs of the variant, as the master playlist declares them in its CODECS attribute, null when it
+        /// declares none
+        /// </summary>
+        public string? Codecs { get; }
         public override FileBase EntryFile { get; }
 
         /// <summary>

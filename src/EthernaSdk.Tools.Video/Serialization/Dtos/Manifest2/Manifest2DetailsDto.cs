@@ -32,20 +32,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2
         // Fields.
         private string? _personalData;
 
-        // Constructors.
-        public Manifest2DetailsDto(
-            string description,
-            float aspectRatio,
-            string? personalData,
-            IEnumerable<Manifest2CaptionSourceDto> captions,
-            IEnumerable<Manifest2VideoSourceDto> sources)
-        {
-            Description = description;
-            AspectRatio = aspectRatio;
-            PersonalData = personalData;
-            Captions = captions;
-            Sources = sources;
-        }
+        // Constructor.
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
         public Manifest2DetailsDto() { }
 #pragma warning restore CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.

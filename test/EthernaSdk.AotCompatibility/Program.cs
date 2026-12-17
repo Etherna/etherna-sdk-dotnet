@@ -194,7 +194,18 @@ namespace Etherna.Sdk.AotCompatibility
                     "probe title",
                     Address,
                     personalData.Serialize(),
-                    [new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], contentReference)],
+                    [
+                        new VideoManifestVideoSource(
+                            "master.m3u8",
+                            VideoType.Hls,
+                            null,
+                            1234,
+                            [new VideoManifestVideoSourceVariant("720p/playlist.m3u8", "720p", "avc1.64001f,mp4a.40.2", 1000)],
+                            [new VideoManifestVideoSourceAudioRendition("audio/playlist.m3u8", 200)],
+                            [],
+                            contentReference),
+                        new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], [], [], contentReference)
+                    ],
                     new VideoManifestImage(1.78f, "probeBlurhash", [new VideoManifestImageSource("720.jpeg", ImageType.Jpeg, 720, contentReference)]),
                     []);
                 var manifest = BuildManifest(SwarmReference.FromString(Hash));
@@ -261,7 +272,7 @@ namespace Etherna.Sdk.AotCompatibility
                     new MemoryChunkStore()).ConfigureAwait(false);
 
                 var variant = (HlsVideoVariant)encoding.Variants.Single();
-                Expect(variant is { Width: 1280, Height: 720, MediaFiles.Count: 2 }, "Unexpected HLS variant.");
+                Expect(variant is { Width: 1280, Height: 720, Codecs: "mp4a.40.2,avc1.64001f", MediaFiles.Count: 2 }, "Unexpected HLS variant.");
 
                 return $"variant {variant.Width}x{variant.Height} with {variant.MediaFiles.Count} media files, {variant.TotalByteSize} bytes";
             }

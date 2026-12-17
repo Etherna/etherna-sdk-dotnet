@@ -62,9 +62,9 @@ need, and call it from your .NET application with sign-in and access tokens mana
 - **Internal clients for services** — `IEthernaInternalCreditClient` and `IEthernaInternalSsoClient`
   call the service-to-service APIs with the client credentials flow, each with its own access token.
   No ASP.NET dependency: usable by any kind of host.
-- **Video manifests** — build an Etherna video manifest and write it as Swarm chunks, read a published
-  one back with its validation errors (schema versions 1 and 2), parse HLS playlists into video
-  encodings, with their variants and the audio renditions they share.
+- **Video manifests** — build an Etherna video manifest and write it as Swarm chunks (schema version
+  3.0), read a published one back with its validation errors (schema versions 1, 2 and 3), parse HLS
+  playlists into video encodings, with their variants and the audio renditions they share.
 - **Video domain** — a video with its encoding, its thumbnails and its subtitles, mapped to the manifest
   that publishes it, and rebuilt from a published one with every file it leads to.
 - **Universal files** — `UUri` and `UFile` address and read a file through the same API wherever it is
@@ -401,6 +401,9 @@ instead of being composed chunk by chunk. A read manifest gives what it declares
 reached at their uri in the manifest, their content references are not resolved, and the files they
 lead to (as the segments of an HLS stream) are not looked for. The same service writes a manifest: `CreateVideoManifestChunksAsync` serializes a
 `VideoManifest` into the chunks of a local directory, ready to be uploaded, and returns its reference.
+It writes the schema version 3.0, which only the readers that know it read: the source of an HLS video is
+its master playlist, with the variants and the audio renditions it lists and the bytes of their files, so
+a player knows what a whole view weighs at each quality, and the details carry no postage batch.
 Given the postage stamper of the upload, whose issuer counts the chunks in the buckets of the batch,
 and a compaction level, it places those chunks in the emptier buckets of the batch, so that the batch
 needs less depth. The calls sharing a stamper count once a chunk they repeat.
@@ -450,7 +453,7 @@ var updatedManifestReference = await videoManifestService.CreateVideoManifestChu
 A new video is published the same way, once the chunks of its files are written and each file has its
 `SwarmReference`: `BuildVideoManifest` names the first file that has none. The SDK decodes no image:
 a `ThumbnailFile` is built with the blurhash and the sizes the application reads from it, and a video
-rebuilt from a manifest takes them from the manifest. Only a manifest of schema version 2 is rebuilt.
+rebuilt from a manifest takes them from the manifest. A manifest of schema version 2 or 3 is rebuilt.
 
 ### Universal files — one API for local, online and Swarm files
 

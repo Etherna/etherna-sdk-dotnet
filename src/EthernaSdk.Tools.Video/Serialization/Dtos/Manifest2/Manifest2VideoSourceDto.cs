@@ -22,22 +22,10 @@ using System.Text.Json.Serialization;
 
 namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2
 {
-    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase")]
     [SuppressMessage("Performance", "CA1822:Mark members as static")]
     internal sealed class Manifest2VideoSourceDto
     {
-        // Constructors.
-        public Manifest2VideoSourceDto(
-            VideoType type,
-            string? quality,
-            SwarmUri path,
-            long size)
-        {
-            Quality = quality;
-            Path = path.ToString();
-            Size = size;
-            Type = type.ToString().ToLowerInvariant();
-        }
+        // Constructor.
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
         public Manifest2VideoSourceDto() { }
 #pragma warning restore CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.

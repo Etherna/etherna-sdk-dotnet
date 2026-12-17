@@ -29,11 +29,12 @@ namespace Etherna.Sdk.Tools.Video.Models
         public string FileName => Path.GetFileName(SourceRelativePath);
 
         /// <summary>
-        /// The video mime content type, used to set content type with the mantaray manifest: the one of an MPEG-TS
-        /// segment, or of a fragmented MP4 initialization section or segment
+        /// The video mime content type, used to set content type with the mantaray manifest: the one of an Hls
+        /// playlist, of an MPEG-TS segment, or of a fragmented MP4 initialization section or segment
         /// </summary>
         public string MimeContentType => Path.GetExtension(FileName) switch
         {
+            ".m3u8" => "application/x-mpegURL",
             ".m4s" => "video/iso.segment",
             ".mp4" => "video/mp4",
             ".ts" => "video/MP2T",

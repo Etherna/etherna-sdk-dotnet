@@ -32,12 +32,35 @@ namespace Etherna.Sdk.Tools.Video.Models
             Assert.Equal(videoSource.GetHashCode(), other.GetHashCode());
         }
 
+        [Theory]
+        [InlineData("avc1.64001f,mp4a.40.2", 40000, 5000)] //other codecs of a variant
+        [InlineData("av01.0.05M.08,mp4a.40.2", 40001, 5000)] //another size of a variant
+        [InlineData("av01.0.05M.08,mp4a.40.2", 40000, 5001)] //another size of an audio rendition
+        public void SourcesWithOtherVariantsOrAudioRenditionsAreNotEqual(
+            string variantCodecs,
+            long variantSize,
+            long audioRenditionSize)
+        {
+            // Setup.
+            var videoSource = BuildVideoSource();
+            var other = BuildVideoSource(variantCodecs, variantSize, audioRenditionSize);
+
+            // Assert.
+            //what the manifest says of the qualities of an Hls source is a part of its value
+            Assert.NotEqual(videoSource, other);
+        }
+
         // Helpers.
-        private static VideoManifestVideoSource BuildVideoSource() =>
-            new(sourceRelativePath: "720p/playlist.m3u8",
+        private static VideoManifestVideoSource BuildVideoSource(
+            string variantCodecs = "av01.0.05M.08,mp4a.40.2",
+            long variantSize = 40000,
+            long audioRenditionSize = 5000) =>
+            new(sourceRelativePath: "master.m3u8",
                 videoType: VideoType.Hls,
-                quality: "720p",
+                quality: null,
                 totalSourceSize: 45678,
+                variants: [new("720p/playlist.m3u8", "720p", variantCodecs, variantSize)],
+                audioRenditions: [new("audio/playlist.m3u8", audioRenditionSize)],
                 additionalFiles: [new("720p/0.ts", SwarmReference.PlainZero)],
                 directContentReference: SwarmReference.PlainZero);
     }

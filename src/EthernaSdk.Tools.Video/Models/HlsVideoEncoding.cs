@@ -22,10 +22,10 @@ namespace Etherna.Sdk.Tools.Video.Models
     public class HlsVideoEncoding(
         TimeSpan duration,
         string? encodingDirectoryPath,
-        FileBase? masterFile,
+        FileBase masterFile,
         HlsVideoVariant[] variants,
         HlsAudioRendition[] audioRenditions)
-        : VideoEncodingBase(duration, encodingDirectoryPath, masterFile, variants.Cast<VideoVariantBase>().ToArray())
+        : VideoEncodingBase(duration, encodingDirectoryPath, variants.Cast<VideoVariantBase>().ToArray())
     {
         // Properties.
         /// <summary>
@@ -34,6 +34,12 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// </summary>
         public IReadOnlyCollection<HlsAudioRendition> AudioRenditions { get; } = Array.AsReadOnly(audioRenditions);
 
-        public override long TotalByteSize => base.TotalByteSize + AudioRenditions.Sum(r => r.TotalByteSize);
+        /// <summary>
+        /// The master playlist, which lists the variants and the audio renditions: the entry point of the encoding
+        /// </summary>
+        public FileBase MasterFile { get; } = masterFile ?? throw new ArgumentNullException(nameof(masterFile));
+
+        public override long TotalByteSize =>
+            MasterFile.ByteSize + base.TotalByteSize + AudioRenditions.Sum(r => r.TotalByteSize);
     }
 }

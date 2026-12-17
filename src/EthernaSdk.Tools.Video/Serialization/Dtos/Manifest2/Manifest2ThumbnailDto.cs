@@ -23,16 +23,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2
 {
     internal sealed class Manifest2ThumbnailDto
     {
-        // Constructors.
-        public Manifest2ThumbnailDto(
-            float aspectRatio,
-            string blurhash,
-            IEnumerable<Manifest2ThumbnailSourceDto> sources)
-        {
-            AspectRatio = aspectRatio;
-            Blurhash = blurhash;
-            Sources = sources;
-        }
+        // Constructor.
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
         public Manifest2ThumbnailDto() { }
 #pragma warning restore CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.

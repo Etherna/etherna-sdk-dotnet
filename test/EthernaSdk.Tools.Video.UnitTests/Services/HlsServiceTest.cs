@@ -642,10 +642,15 @@ namespace Etherna.Sdk.Tools.Video.Services
             var encoding = await ParseLocalMasterPlaylistHelper(FFmpegFmp4EncodingFiles[0].Content);
 
             // Assert.
-            //the two variants of the same resolution are told apart by their path
+            //the two variants of the same resolution are told apart by their path, and by the codecs that the master
+            //playlist declares for them
             Assert.Equal(
-                [("720p/playlist.m3u8", 1280, 720), ("360p/playlist.m3u8", 640, 360), ("360p-avc1/playlist.m3u8", 640, 360)],
-                encoding.Variants.Select(v => (GetRelativePathHelper(v.EntryFile), v.Width, v.Height)));
+                [
+                    ("720p/playlist.m3u8", 1280, 720, "av01.0.05M.08,mp4a.40.2"),
+                    ("360p/playlist.m3u8", 640, 360, "av01.0.01M.08,mp4a.40.2"),
+                    ("360p-avc1/playlist.m3u8", 640, 360, "avc1.64001e,mp4a.40.2")
+                ],
+                encoding.Variants.Cast<HlsVideoVariant>().Select(v => (GetRelativePathHelper(v.EntryFile), v.Width, v.Height, v.Codecs)));
             //the initialization section of each stream is one of its files, before its segments, with its size
             Assert.Equal(
                 FFmpegFmp4EncodingFiles[1..].Select(f => (f.Path, (long)Encoding.UTF8.GetByteCount(f.Content))),
@@ -723,7 +728,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 ["audio/playlist.m3u8", "audio/segment0.ts", "audio/segment1.ts"],
                 audioRendition.MediaFiles.Prepend(audioRendition.PlaylistFile).Select(GetRelativePathHelper));
             Assert.Equal(
-                encoding.MasterFile!.ByteSize + encoding.Variants.Sum(v => v.TotalByteSize) + audioRendition.TotalByteSize,
+                encoding.MasterFile.ByteSize + encoding.Variants.Sum(v => v.TotalByteSize) + audioRendition.TotalByteSize,
                 encoding.TotalByteSize);
         }
 
@@ -1082,6 +1087,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 null,
                 720,
                 1280,
+                null,
                 new MemoryChunkStore());
 
             // Assert.
@@ -1113,6 +1119,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     null,
                     720,
                     1280,
+                    null,
                     new MemoryChunkStore()));
 
             // Assert.
@@ -1137,6 +1144,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     null,
                     720,
                     1280,
+                    null,
                     new MemoryChunkStore()));
         }
 
@@ -1154,7 +1162,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",URI="subs/en.m3u8"
                 #EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English",INSTREAM-ID="CC1"
                 #EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="angles",NAME="Wide",URI="wide/playlist.m3u8"
-                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,AUDIO="aac"
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,CODECS="av01.0.05M.08,mp4a.40.2",AUDIO="aac"
                 720p/playlist.m3u8
                 #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,AUDIO="muxed"
                 360p/playlist.m3u8
@@ -1167,14 +1175,15 @@ namespace Etherna.Sdk.Tools.Video.Services
             var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(playlistFile);
 
             // Assert.
+            //the codecs are a quoted string, whose commas separate the codecs and not the attributes
             Assert.NotNull(masterPlaylist);
-            Assert.Equal<(string, int?, int?, string?)>(
+            Assert.Equal<(string, int?, int?, string?, string?)>(
                 [
-                    ("720p/playlist.m3u8", 1280, 720, "aac"),
-                    ("360p/playlist.m3u8", 640, 360, "muxed"),
-                    ("audio/playlist.m3u8", null, null, null)
+                    ("720p/playlist.m3u8", 1280, 720, "av01.0.05M.08,mp4a.40.2", "aac"),
+                    ("360p/playlist.m3u8", 640, 360, null, "muxed"),
+                    ("audio/playlist.m3u8", null, null, "mp4a.40.2", null)
                 ],
-                masterPlaylist.Streams.Select(s => (s.Uri, s.Width, s.Height, s.AudioGroupId)));
+                masterPlaylist.Streams.Select(s => (s.Uri, s.Width, s.Height, s.Codecs, s.AudioGroupId)));
             Assert.Equal<(HlsRenditionType, string, string?)>(
                 [
                     (HlsRenditionType.Audio, "muxed", null),

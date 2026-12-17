@@ -12,7 +12,7 @@
 // You should have received a copy of the GNU Lesser General Public License along with Etherna SDK .Net.
 // If not, see <https://www.gnu.org/licenses/>.
 
-using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2;
+using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3;
 using Etherna.Sdk.Tools.Video.Serialization.Dtos.PersonalData1;
 using Etherna.Sdk.Tools.Video.Serialization.Dtos.PersonalData2;
 using System.Text.Json.Serialization;
@@ -27,8 +27,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization
     [JsonSourceGenerationOptions(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
-    [JsonSerializable(typeof(Manifest2DetailsDto))]
-    [JsonSerializable(typeof(Manifest2PreviewDto))]
+    [JsonSerializable(typeof(Manifest3DetailsDto))]
+    [JsonSerializable(typeof(Manifest3PreviewDto))]
     [JsonSerializable(typeof(PersonalData1Dto))]
     [JsonSerializable(typeof(PersonalData2Dto))]
     internal sealed partial class ManifestJsonSerializerContext : JsonSerializerContext;

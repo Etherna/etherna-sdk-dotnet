@@ -246,6 +246,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             {
                 1 => ManifestSerializer.TryDeserializeManifest1(rootManifestJsonElement),
                 2 => await ManifestSerializer.TryDeserializeManifest2Async(manifestReference, rootManifestJsonElement, resourceReader).ConfigureAwait(false),
+                3 => await ManifestSerializer.TryDeserializeManifest3Async(manifestReference, rootManifestJsonElement, resourceReader).ConfigureAwait(false),
                 _ => (null, [new ValidationError(ValidationErrorType.UnsupportedManifestVersion, $"Unsupported manifest version: {version}")])
             };
 

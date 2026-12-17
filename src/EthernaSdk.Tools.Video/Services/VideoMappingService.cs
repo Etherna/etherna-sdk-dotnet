@@ -42,11 +42,12 @@ namespace Etherna.Sdk.Tools.Video.Services
             var manifestReference = publishedManifest.Reference;
             var manifest = publishedManifest.Manifest ??
                 throw new InvalidOperationException($"The manifest {manifestReference} is not valid");
-            /* A v1 manifest refers its contents directly, and not as files of its own: only the entries of a v2
-             * one are reached at their uri in the manifest. */
-            if (publishedManifest.SchemaVersion?.Major != 2)
+            /* A v1 manifest refers its contents directly, and not as files of its own: only the entries of a v2 or a
+             * v3 one are reached at their uri in the manifest. */
+            var schemaMajorVersion = publishedManifest.SchemaVersion?.Major;
+            if (schemaMajorVersion is not (2 or 3))
                 throw new InvalidOperationException(
-                    $"A video is rebuilt from a manifest of schema version 2, and {manifestReference} declares {publishedManifest.SchemaVersion}");
+                    $"A video is rebuilt from a manifest of schema version 2 or 3, and {manifestReference} declares {publishedManifest.SchemaVersion}");
             if (manifest.Thumbnail is null)
                 throw new InvalidOperationException($"The manifest {manifestReference} has no thumbnail");
 
@@ -56,9 +57,11 @@ namespace Etherna.Sdk.Tools.Video.Services
             {
                 case [VideoType.Hls]:
                 {
-                    //the master playlist is the only source without a size
-                    var masterAddress = manifest.VideoSources
-                        .Single(s => s.Metadata.TotalSourceSize == 0)
+                    //the master playlist is the only source of a v3 manifest, and the only one without a size in a v2
+                    //one, which lists the playlists of the streams and of the audio renditions too
+                    var masterAddress = (schemaMajorVersion == 2 ?
+                            manifest.VideoSources.Single(s => s.Metadata.TotalSourceSize == 0) :
+                            manifest.VideoSources.Single())
                         .Uri.ToSwarmAddress(manifestReference);
                     var masterFile = await uFileProvider.BuildSwarmFileAsync(masterAddress, chunkStore).ConfigureAwait(false);
                     var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile).ConfigureAwait(false) ??
@@ -152,46 +155,55 @@ namespace Etherna.Sdk.Tools.Video.Services
             ArgumentNullException.ThrowIfNull(video);
 
             // Video sources.
-            var videoType = video.VideoEncoding switch
+            VideoManifestVideoSource[] videoSources = video.VideoEncoding switch
             {
-                HlsVideoEncoding => VideoType.Hls,
-                Mp4VideoEncoding => VideoType.Mp4,
+                //an Hls encoding has one source, its master playlist, with the variants and the audio renditions it
+                //lists, each with the bytes of its files: what a whole view weighs at each quality. Their playlists,
+                //initialization sections and segments are not entry points, and they are listed for the mantaray
+                //manifest. The size of the source is the one of the whole encoding
+                HlsVideoEncoding hlsEncoding =>
+                [
+                    new VideoManifestVideoSource(
+                        hlsEncoding.MasterFile.FileName,
+                        VideoType.Hls,
+                        null,
+                        hlsEncoding.TotalByteSize,
+                        hlsEncoding.Variants.Cast<HlsVideoVariant>()
+                            .Select(variant => new VideoManifestVideoSourceVariant(
+                                GetManifestRelativePath(hlsEncoding, variant.EntryFile),
+                                variant.QualityLabel,
+                                variant.Codecs,
+                                variant.TotalByteSize))
+                            .ToArray(),
+                        hlsEncoding.AudioRenditions
+                            .Select(audioRendition => new VideoManifestVideoSourceAudioRendition(
+                                GetManifestRelativePath(hlsEncoding, audioRendition.PlaylistFile),
+                                audioRendition.TotalByteSize))
+                            .ToArray(),
+                        hlsEncoding.Variants.Cast<HlsVideoVariant>()
+                            .SelectMany(variant => variant.MediaFiles.Prepend(variant.EntryFile))
+                            .Concat(hlsEncoding.AudioRenditions.SelectMany(audioRendition =>
+                                audioRendition.MediaFiles.Prepend(audioRendition.PlaylistFile)))
+                            .Select(file => new VideoManifestVideoSourceAdditionalFile(
+                                GetManifestRelativePath(hlsEncoding, file),
+                                GetSwarmReference(file)))
+                            .ToArray(),
+                        GetSwarmReference(hlsEncoding.MasterFile))
+                ],
+                Mp4VideoEncoding mp4Encoding => mp4Encoding.Variants.Select(variant =>
+                        new VideoManifestVideoSource(
+                            GetManifestRelativePath(mp4Encoding, variant.EntryFile),
+                            VideoType.Mp4,
+                            variant.QualityLabel,
+                            variant.TotalByteSize,
+                            [],
+                            [],
+                            [],
+                            GetSwarmReference(variant.EntryFile)))
+                    .ToArray(),
                 _ => throw new InvalidOperationException(
                     $"An encoding of type {video.VideoEncoding.GetType().Name} can't be published in a video manifest")
             };
-            var videoSources = video.VideoEncoding.Variants.Select(variant =>
-                new VideoManifestVideoSource(
-                    GetManifestRelativePath(video.VideoEncoding, variant.EntryFile),
-                    videoType,
-                    variant.QualityLabel,
-                    variant.TotalByteSize,
-                    variant switch
-                    {
-                        //the initialization sections and the segments of an Hls stream are not entry points: they are
-                        //listed for the mantaray manifest
-                        HlsVideoVariant hlsVariant => GetAdditionalFiles(video.VideoEncoding, hlsVariant.MediaFiles),
-                        _ => []
-                    },
-                    GetSwarmReference(variant.EntryFile)));
-            if (video.VideoEncoding is HlsVideoEncoding hlsEncoding)
-                //an audio rendition is a source after the variants, without quality, that the Dapp recognizes as audio
-                //only by its path, and its files are listed as the ones of a stream
-                videoSources = videoSources.Concat(hlsEncoding.AudioRenditions.Select(audioRendition =>
-                    new VideoManifestVideoSource(
-                        GetManifestRelativePath(video.VideoEncoding, audioRendition.PlaylistFile),
-                        videoType,
-                        null,
-                        audioRendition.TotalByteSize,
-                        GetAdditionalFiles(video.VideoEncoding, audioRendition.MediaFiles),
-                        GetSwarmReference(audioRendition.PlaylistFile))));
-            if (video.VideoEncoding.MasterFile is not null)
-                videoSources = videoSources.Prepend(new VideoManifestVideoSource(
-                    video.VideoEncoding.MasterFile.FileName,
-                    videoType,
-                    null,
-                    0, //need to be 0 with manifest v2, to be recognizable
-                    [],
-                    GetSwarmReference(video.VideoEncoding.MasterFile)));
 
             // Thumbnail.
             var thumbnail = new VideoManifestImage(
@@ -213,7 +225,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     subtitleFile.FileName,
                     GetSwarmReference(subtitleFile)));
 
-            //the sources are built here, so that a file without its reference is reported by this call
+            //the captions are built here, so that a file without its reference is reported by this call
             return new VideoManifest(
                 video.AspectRatio,
                 createdAt,
@@ -222,21 +234,13 @@ namespace Etherna.Sdk.Tools.Video.Services
                 video.Title,
                 ownerEthAddress,
                 personalData,
-                videoSources.ToArray(),
+                videoSources,
                 thumbnail,
                 captionSources.ToArray(),
                 updatedAt);
         }
 
         // Helpers.
-        private static VideoManifestVideoSourceAdditionalFile[] GetAdditionalFiles(
-            VideoEncodingBase videoEncoding,
-            IEnumerable<FileBase> files) =>
-            files.Select(file => new VideoManifestVideoSourceAdditionalFile(
-                    GetManifestRelativePath(videoEncoding, file),
-                    GetSwarmReference(file)))
-                .ToArray();
-
         /// <summary>
         /// Get the path of a file of an encoding in the video manifest: the one relative to the directory of the
         /// encoding, with '/' as separator on every system

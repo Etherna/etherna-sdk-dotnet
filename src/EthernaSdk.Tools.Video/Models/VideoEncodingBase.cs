@@ -12,7 +12,6 @@
 // You should have received a copy of the GNU Lesser General Public License along with Etherna SDK .Net.
 // If not, see <https://www.gnu.org/licenses/>.
 
-using Etherna.Sdk.Tools.UniversalFiles;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,7 +24,6 @@ namespace Etherna.Sdk.Tools.Video.Models
         protected VideoEncodingBase(
             TimeSpan duration,
             string? encodingDirectoryPath,
-            FileBase? masterFile,
             VideoVariantBase[] variants)
         {
             ArgumentNullException.ThrowIfNull(variants);
@@ -34,7 +32,6 @@ namespace Etherna.Sdk.Tools.Video.Models
 
             Duration = duration;
             EncodingDirectoryPath = encodingDirectoryPath;
-            MasterFile = masterFile;
             Variants = variants;
         }
 
@@ -42,8 +39,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         public VideoVariantBase BestVariant => Variants.MaxBy(v => v.Height)!;
         public TimeSpan Duration { get; }
         public string? EncodingDirectoryPath { get; }
-        public FileBase? MasterFile { get; }
-        public virtual long TotalByteSize => (MasterFile?.ByteSize ?? 0) + Variants.Sum(v => v.TotalByteSize);
+        public virtual long TotalByteSize => Variants.Sum(v => v.TotalByteSize);
         public IReadOnlyCollection<VideoVariantBase> Variants { get; }
     }
 }

@@ -14,6 +14,7 @@
 
 using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1;
 using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2;
+using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -28,5 +29,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
     [JsonSerializable(typeof(Manifest1Dto))]
     [JsonSerializable(typeof(Manifest2DetailsDto))]
     [JsonSerializable(typeof(Manifest2PreviewDto))]
+    [JsonSerializable(typeof(Manifest3DetailsDto))]
+    [JsonSerializable(typeof(Manifest3PreviewDto))]
     internal sealed partial class PublishedManifestJsonSerializerContext : JsonSerializerContext;
 }
