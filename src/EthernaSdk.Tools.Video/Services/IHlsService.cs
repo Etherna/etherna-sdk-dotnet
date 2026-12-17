@@ -35,6 +35,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             SwarmAddress? streamPlaylistSwarmAddress,
             int height,
             int width,
+            string? codecs,
             IReadOnlyChunkStore chunkStore);
         
         Task<HlsMasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(FileBase hlsPlaylist);

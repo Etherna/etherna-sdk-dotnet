@@ -13,7 +13,6 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Sdk.Tools.Video.Models;
-using Etherna.SwarmSdk.Models;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
@@ -23,16 +22,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2
 {
     internal sealed class Manifest2CaptionSourceDto
     {
-        // Constructors.
-        public Manifest2CaptionSourceDto(
-            string label,
-            string lang,
-            SwarmUri path)
-        {
-            Label = label;
-            Lang = lang;
-            Path = path.ToString();
-        }
+        // Constructor.
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
         public Manifest2CaptionSourceDto() { }
 #pragma warning restore CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.

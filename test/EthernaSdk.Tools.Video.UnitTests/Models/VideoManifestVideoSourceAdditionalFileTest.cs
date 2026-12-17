@@ -22,6 +22,7 @@ namespace Etherna.Sdk.Tools.Video.Models
     {
         // Tests.
         [Theory]
+        [InlineData("720p/playlist.m3u8", "application/x-mpegURL")] //an Hls playlist
         [InlineData("720p/0.ts", "video/MP2T")] //an MPEG-TS segment
         [InlineData("720p/init_0.mp4", "video/mp4")] //a fragmented MP4 initialization section
         [InlineData("720p/0.m4s", "video/iso.segment")] //a fragmented MP4 segment

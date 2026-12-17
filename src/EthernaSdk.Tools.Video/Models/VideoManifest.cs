@@ -13,7 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Sdk.Tools.Video.Serialization;
-using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2;
+using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3;
 using Etherna.SwarmSdk.Models;
 using System;
 using System.Collections.Generic;
@@ -101,44 +101,57 @@ namespace Etherna.Sdk.Tools.Video.Models
         
         public string SerializeDetailsManifest()
         {
-            var manifestDetails = new Manifest2DetailsDto(
+            var manifestDetails = new Manifest3DetailsDto(
                 description: Description,
                 aspectRatio: AspectRatio,
                 personalData: PersonalDataRaw,
-                captions: CaptionSources.Select(s => new Manifest2CaptionSourceDto(
+                captions: CaptionSources.Select(s => new Manifest3CaptionSourceDto(
                     s.Source.Label,
                     s.Source.LanguageCode,
                     path: s.Uri)),
-                sources: VideoSources.Select(s => new Manifest2VideoSourceDto(
+                sources: VideoSources.Select(s => new Manifest3VideoSourceDto(
                     type: s.Metadata.VideoType,
                     quality: s.Metadata.Quality,
                     path: s.Uri,
-                    size: s.Metadata.TotalSourceSize)));
-            return JsonSerializer.Serialize(manifestDetails, ManifestJsonSerializerContext.Default.Manifest2DetailsDto);
+                    size: s.Metadata.TotalSourceSize,
+                    //only an Hls source lists the variants and the audio renditions of its master playlist
+                    variants: s.Metadata.VideoType == VideoType.Hls ?
+                        s.Metadata.Variants.Select(v => new Manifest3VideoSourceVariantDto(
+                            path: v.Uri,
+                            quality: v.Variant.Quality,
+                            codecs: v.Variant.Codecs,
+                            size: v.Variant.TotalSourceSize)) :
+                        null,
+                    audio: s.Metadata.VideoType == VideoType.Hls ?
+                        s.Metadata.AudioRenditions.Select(r => new Manifest3VideoSourceAudioRenditionDto(
+                            path: r.Uri,
+                            size: r.AudioRendition.TotalSourceSize)) :
+                        null)));
+            return JsonSerializer.Serialize(manifestDetails, ManifestJsonSerializerContext.Default.Manifest3DetailsDto);
         }
 
         public string SerializePreviewManifest()
         {
-            Manifest2ThumbnailDto? thumbnailDto = null;
+            Manifest3ThumbnailDto? thumbnailDto = null;
             if (Thumbnail is not null)
             {
-                thumbnailDto = new Manifest2ThumbnailDto(
+                thumbnailDto = new Manifest3ThumbnailDto(
                     aspectRatio: Thumbnail.AspectRatio,
                     blurhash: Thumbnail.Blurhash,
-                    sources: Thumbnail.Sources.Select(s => new Manifest2ThumbnailSourceDto(
+                    sources: Thumbnail.Sources.Select(s => new Manifest3ThumbnailSourceDto(
                         width: s.Metadata.Width,
                         type: s.Metadata.ImageType,
                         path: s.Uri)));
             }
 
-            var manifestPreview = new Manifest2PreviewDto(
+            var manifestPreview = new Manifest3PreviewDto(
                 title: Title,
                 createdAt: CreatedAt.ToUnixTimeSeconds(),
                 updatedAt: UpdatedAt?.ToUnixTimeSeconds(),
                 ownerEthAddress: OwnerEthAddress,
                 duration: (long)Duration.TotalSeconds,
                 thumbnail: thumbnailDto);
-            return JsonSerializer.Serialize(manifestPreview, ManifestJsonSerializerContext.Default.Manifest2PreviewDto);
+            return JsonSerializer.Serialize(manifestPreview, ManifestJsonSerializerContext.Default.Manifest3PreviewDto);
         }
         
         // Helpers.

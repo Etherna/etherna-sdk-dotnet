@@ -29,24 +29,27 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// <summary>
         /// Rebuild the video that a published manifest declares, from its entry points. The files stay on Swarm:
         /// they are read through the file provider, and each one gets its reference, so that publishing the video
-        /// again writes none of them. The master playlist of an Hls encoding leads to its streams, and each stream
-        /// to its segments. The thumbnails take their data from the manifest: no image is decoded.
+        /// again writes none of them. The master playlist of an Hls encoding (the only Hls source of a 3.0 manifest,
+        /// the only one of size 0 in a 2.x one) leads to its streams and its audio renditions, and each of them to its
+        /// segments. The thumbnails take their data from the manifest: no image is decoded.
         /// </summary>
-        /// <param name="publishedManifest">The published manifest, of schema version 2</param>
+        /// <param name="publishedManifest">The published manifest, of schema version 2 or 3</param>
         /// <param name="chunkStore">The chunk store resolving the references of the files</param>
         /// <returns>The video</returns>
         /// <exception cref="InvalidOperationException">
-        /// The manifest is not valid, is not of schema version 2, has no thumbnail, or its sources are not the ones
-        /// of a single Hls or Mp4 encoding.
+        /// The manifest is not valid, is not of schema version 2 or 3, has no thumbnail, or its sources are not the
+        /// ones of a single Hls or Mp4 encoding.
         /// </exception>
         Task<Models.Video> BuildVideoAsync(
             PublishedVideoManifest publishedManifest,
             IReadOnlyChunkStore chunkStore);
 
         /// <summary>
-        /// Build the manifest that publishes a video. Every file of the video must be on Swarm, with its reference.
-        /// The manifest declares the entry points of the video, and carries the other files too (the segments of an
-        /// Hls stream) for the mantaray manifest, which lists them all.
+        /// Build the manifest that publishes a video, of schema version 3.0. Every file of the video must be on Swarm,
+        /// with its reference. The manifest declares the entry points of the video, the master playlist alone for an
+        /// Hls encoding, with the variants and the audio renditions it lists and the bytes of their files, and carries
+        /// the other files too (the playlists and the segments of its streams and of its audio renditions) for the
+        /// mantaray manifest, which lists them all.
         /// </summary>
         /// <param name="video">The video</param>
         /// <param name="ownerEthAddress">The address of the owner of the video</param>
@@ -55,7 +58,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// <param name="updatedAt">The date of the update, when the manifest replaces a published one</param>
         /// <returns>The video manifest</returns>
         /// <exception cref="InvalidOperationException">
-        /// A file of the video has no Swarm reference, or its encoding can't be published.
+        /// A file of the video has no Swarm reference, or its encoding can't be published: it is not an Hls or an Mp4
+        /// one.
         /// </exception>
         VideoManifest BuildVideoManifest(
             Models.Video video,

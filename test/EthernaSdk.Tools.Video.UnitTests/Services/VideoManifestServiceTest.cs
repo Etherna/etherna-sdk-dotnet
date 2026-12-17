@@ -56,6 +56,123 @@ namespace Etherna.Sdk.Tools.Video.Services
             {
                 var tests = new List<ParseManifestTestElement>();
                 
+                //v3.0, with the batch id of a 2.x in its details, ignored as any field the version doesn't have. The Hls
+                //source lists the variants of its master playlist, with their codecs when it declares them
+                {
+                    tests.Add(new(
+                        async chunkStore =>
+                        {
+                            var manifest = BuildNewManifestHelper(chunkStore);
+                            AddRootFileToManifestHelper(manifest, "preview", await UploadStringFileHelper(
+                                """{"v":"3.0","title":"I'm a title","createdAt":1724285934,"updatedAt":1724285934,"ownerAddress":"0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246","duration":587,"thumbnail":{"aspectRatio":1.7777778,"blurhash":"UEENPeIpX=w=f*j[ngRktTj=adtSaKjYo#R*","sources":[{"width":480,"type":"jpeg","path":"thumb/270.jpg"},{"width":960,"type":"jpeg","path":"thumb/540.jpg"}]}}""", chunkStore));
+                            AddFileToManifestHelper(manifest, "details", await UploadStringFileHelper(
+                                """{"description":"my description","aspectRatio":1.7777778,"batchId":"9d4d4e923cc054a94f7884772f5f4e588be0c3ec10c3ec397b64c7307c4c3336","personalData":"{\u0022v\u0022:\u00221\u0022,\u0022cliName\u0022:\u0022EthernaImporter\u0022,\u0022cliV\u0022:\u00220.3.9.0\u0022,\u0022srcName\u0022:\u0022youtube\u0022,\u0022srcVId\u0022:\u00225a7ace3d1c209f7f1982fa4ed0113d8fb35bdbf2698761cb4f8da276bbef3993\u0022}","sources":[{"type":"hls","path":"sources/hls/master.m3u8","size":7425,"variants":[{"path":"sources/hls/480p/playlist.m3u8","quality":"480p","codecs":"avc1.4d401e,mp4a.40.2","size":4100},{"path":"sources/hls/360p/playlist.m3u8","quality":"360p","size":2900}],"audio":[]}],"captions":[{"label":"Arabic","lang":"ar","path":"captions/0.vtt"},{"label":"Bulgarian","lang":"bg","path":"captions/1.vtt"},{"label":"Catalan","lang":"ca","path":"captions/2.vtt"}]}""", chunkStore));
+                            AddFileToManifestHelper(manifest, "sources/hls/master.m3u8", "0000000000000000000000000000000000000000000000000000000000000012");
+                            AddFileToManifestHelper(manifest, "sources/hls/480p/playlist.m3u8", await UploadStringFileHelper(
+                                """
+                                #EXTM3U
+                                #EXT-X-VERSION:3
+                                #EXT-X-TARGETDURATION:13
+                                #EXT-X-MEDIA-SEQUENCE:0
+                                #EXT-X-PLAYLIST-TYPE:VOD
+                                #EXTINF:9.800000,
+                                0.ts
+                                #EXTINF:10.000000,
+                                1.ts
+                                #EXTINF:10.000000,
+                                2.ts
+                                #EXT-X-ENDLIST
+                                """, chunkStore));
+                            AddFileToManifestHelper(manifest, "sources/hls/480p/0.ts", "0000000000000000000000000000000000000000000000000000000000000001");
+                            AddFileToManifestHelper(manifest, "sources/hls/480p/1.ts", "0000000000000000000000000000000000000000000000000000000000000002");
+                            AddFileToManifestHelper(manifest, "sources/hls/480p/2.ts", "0000000000000000000000000000000000000000000000000000000000000003");
+                            AddFileToManifestHelper(manifest, "sources/hls/360p/playlist.m3u8", await UploadStringFileHelper(
+                                """
+                                #EXTM3U
+                                #EXT-X-VERSION:3
+                                #EXT-X-TARGETDURATION:14
+                                #EXT-X-MEDIA-SEQUENCE:0
+                                #EXT-X-PLAYLIST-TYPE:VOD
+                                #EXTINF:9.800000,
+                                0.ts
+                                #EXTINF:10.000000,
+                                1.ts
+                                #EXTINF:10.000000,
+                                2.ts
+                                #EXT-X-ENDLIST
+                                """, chunkStore));
+                            AddFileToManifestHelper(manifest, "sources/hls/360p/0.ts", "0000000000000000000000000000000000000000000000000000000000000004");
+                            AddFileToManifestHelper(manifest, "sources/hls/360p/1.ts", "0000000000000000000000000000000000000000000000000000000000000005");
+                            AddFileToManifestHelper(manifest, "sources/hls/360p/2.ts", "0000000000000000000000000000000000000000000000000000000000000006");
+                            AddFileToManifestHelper(manifest, "thumb/270.jpg", "0000000000000000000000000000000000000000000000000000000000000010");
+                            AddFileToManifestHelper(manifest, "thumb/540.jpg", "0000000000000000000000000000000000000000000000000000000000000011");
+                            AddFileToManifestHelper(manifest, "captions/0.vtt", "0000000000000000000000000000000000000000000000000000000000000007");
+                            AddFileToManifestHelper(manifest, "captions/1.vtt", "0000000000000000000000000000000000000000000000000000000000000008");
+                            AddFileToManifestHelper(manifest, "captions/2.vtt", "0000000000000000000000000000000000000000000000000000000000000009");
+
+                            return (await manifest.GetReferenceAsync(new Hasher()).ConfigureAwait(false)).Hash;
+                        },
+                        new PublishedVideoManifest(
+                            "8b6e2fc7b55d1d30c932677267b3806faaf715bffddceabcacba80a55a69db86", 
+                            new VideoManifest(
+                                1.7777778f,
+                                DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00"),
+                                "my description",
+                                TimeSpan.FromSeconds(587),
+                                "I'm a title",
+                                "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
+                                """{"v":"1","cliName":"EthernaImporter","cliV":"0.3.9.0","srcName":"youtube","srcVId":"5a7ace3d1c209f7f1982fa4ed0113d8fb35bdbf2698761cb4f8da276bbef3993"}""",
+                                [
+                                    new VideoManifestVideoSource(
+                                        "master.m3u8",
+                                        VideoType.Hls,
+                                        null,
+                                        7425,
+                                        [
+                                            new VideoManifestVideoSourceVariant("480p/playlist.m3u8", "480p", "avc1.4d401e,mp4a.40.2", 4100),
+                                            new VideoManifestVideoSourceVariant("360p/playlist.m3u8", "360p", null, 2900)
+                                        ],
+                                        [],
+                                        [],
+                                        null)
+                                ],
+                                new VideoManifestImage(
+                                    1.7777778f,
+                                    "UEENPeIpX=w=f*j[ngRktTj=adtSaKjYo#R*",
+                                    [
+                                        new VideoManifestImageSource(
+                                            "270.jpg",
+                                            ImageType.Jpeg,
+                                            480,
+                                            null),
+                                        new VideoManifestImageSource(
+                                            "540.jpg",
+                                            ImageType.Jpeg,
+                                            960,
+                                            null)
+                                    ]),
+                                [
+                                    new VideoManifestCaptionSource(
+                                        "Arabic",
+                                        "ar",
+                                        "0.vtt",
+                                        null),
+                                    new VideoManifestCaptionSource(
+                                        "Bulgarian",
+                                        "bg",
+                                        "1.vtt",
+                                        null),
+                                    new VideoManifestCaptionSource(
+                                        "Catalan",
+                                        "ca",
+                                        "2.vtt",
+                                        null)
+                                ],
+                                DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00")),
+                            [],
+                            new Version(3, 0))));
+                }
+                
                 //v2.1
                 {
                     tests.Add(new(
@@ -128,6 +245,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                                         null,
                                         0,
                                         [],
+                                        [],
+                                        [],
                                         null),
                                     new VideoManifestVideoSource(
                                         "480p/playlist.m3u8",
@@ -135,12 +254,16 @@ namespace Etherna.Sdk.Tools.Video.Services
                                         "480p",
                                         2471,
                                         [],
+                                        [],
+                                        [],
                                         null),
                                     new VideoManifestVideoSource(
                                         "360p/playlist.m3u8",
                                         VideoType.Hls,
                                         "360p",
                                         2448,
+                                        [],
+                                        [],
                                         [],
                                         null)
                                 ],
@@ -250,6 +373,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                                         null,
                                         0,
                                         [],
+                                        [],
+                                        [],
                                         null),
                                     new VideoManifestVideoSource(
                                         "480p/playlist.m3u8",
@@ -257,12 +382,16 @@ namespace Etherna.Sdk.Tools.Video.Services
                                         "480p",
                                         2471,
                                         [],
+                                        [],
+                                        [],
                                         null),
                                     new VideoManifestVideoSource(
                                         "360p/playlist.m3u8",
                                         VideoType.Hls,
                                         "360p",
                                         2448,
+                                        [],
+                                        [],
                                         [],
                                         null)
                                 ],
@@ -315,6 +444,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                                         "1954p",
                                         3739997,
                                         [],
+                                        [],
+                                        [],
                                         "e44671417466df08d3b67d74a081021ab2bba70224fc0d6e4d00c35d80328c6c")
                                 ],
                                 new VideoManifestImage(
@@ -365,6 +496,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                                         VideoType.Mp4,
                                         "720p",
                                         448350,
+                                        [],
+                                        [],
                                         [],
                                         "94f4fcb1a902597c2bc53c5b48637af952a99328ec299f33e129740818a9e302")
                                 ],
@@ -445,17 +578,18 @@ namespace Etherna.Sdk.Tools.Video.Services
                 chunkDirectory.FullName);
             
             // Assert.
-            Assert.Equal("1bca0eebb358c5b846188359d049d36675119317de0fc9ca5f750f49a6529e90", result);
+            Assert.Equal("ec872dc50a7ad0d4624a0efdac653ade83ef8d438ece35211f89a8fe1712ff11", result);
             Assert.Equal(
                 [
+                    "032ba4a0e5b7aeb02cefb4e0efd6f54aeff07bcbb6323e2be7ffe8da079c6646.cac",
+                    "07dd1e19bb24e6f12146828a41bb6799fd80a356622e0a3c93110d12ee53baac.cac",
                     "0cc878d32c96126d47f63fbe391114ee1438cd521146fc975dea1546d302b6c0.cac",
-                    "15ed8d465d278faa9a8f305fccb7d315f68659503d87a3e0e2a9f9ec9d0a99f2.cac",
-                    "1bca0eebb358c5b846188359d049d36675119317de0fc9ca5f750f49a6529e90.cac",
-                    "30bc8210952c3dfc47f134847e91118cd961b05ca9b45463a70ef9eb6b1530bc.cac",
-                    "31accd890b1fa475306c6993587494c59b1ddc3725db2f73cf3787d918540867.cac",
+                    "57116afa95e1d14c66e82b66efcb0ea462c55710a30f7abfdabd944a1d5803e9.cac",
+                    "5cef6a734095cefd902cad297645243b89c0da246e03fc56a7368b5797144ef5.cac",
+                    "81a17d5c39b3a00e13362ffdc50eb88a9e79d6918a7afa4d9209bbf9054aaefc.cac",
                     "8504f2a107ca940beafc4ce2f6c9a9f0968c62a5b5893ff0e4e1e2983048d276.cac",
-                    "adcb138c9638ba3b0a7abab11775416c300a51cc142219c691e0f05e1e6fa46c.cac",
-                    "e250fc8865894b98b21a28002decf162874f00a81f44c8af96c1249bef84c3fc.cac"
+                    "a77d4ddecf530c8840af40b00204d3ea7f2773367718e6bcd9c6116f3a33fb74.cac",
+                    "ec872dc50a7ad0d4624a0efdac653ade83ef8d438ece35211f89a8fe1712ff11.cac"
                 ],
                 Directory.GetFiles(chunkDirectory.FullName).Select(Path.GetFileName).Order());
             var logEvent = Assert.Single(logger.Events);
@@ -513,7 +647,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     title: "I'm a title",
                     ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
                     personalData: null,
-                    videoSources: [new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], SwarmReference.PlainZero)],
+                    videoSources: [new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], [], [], SwarmReference.PlainZero)],
                     thumbnail: new VideoManifestImage(
                         aspectRatio: 1.78f,
                         "UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay",
@@ -578,6 +712,35 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Null(publishedManifest.Manifest);
             Assert.Equal(
                 [(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has an invalid reference")],
+                publishedManifest.ValidationErrors.Select(e => (e.ErrorType, e.ErrorMessage)));
+        }
+
+        [Theory]
+        [InlineData("""{"path":"sources/mp4/720p/playlist.m3u8","quality":"720p","size":100}""", "[]", "Invalid video variant path")]
+        [InlineData("""{"path":"sources/hls/720p/playlist.m3u8","quality":"720p","size":100}""", """[{"path":"audio/playlist.m3u8","size":10}]""", "Invalid audio rendition path")]
+        public async Task ParseManifestV3WithAPlaylistOutOfTheDirectoryOfItsSourceIsInvalidAsync(
+            string variantJson,
+            string audioJson,
+            string expectedErrorMessage)
+        {
+            // Setup.
+            var chunkStore = new MemoryChunkStore();
+            var manifest = BuildNewManifestHelper(chunkStore);
+            AddRootFileToManifestHelper(manifest, "preview", await UploadStringFileHelper(
+                """{"v":"3.0","title":"I'm a title","createdAt":1724285934,"ownerAddress":"0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246","duration":587}""", chunkStore));
+            AddFileToManifestHelper(manifest, "details", await UploadStringFileHelper(
+                $$"""{"description":"my description","aspectRatio":1.7777778,"sources":[{"type":"hls","path":"sources/hls/master.m3u8","size":7425,"variants":[{{variantJson}}],"audio":{{audioJson}}}]}""", chunkStore));
+            var rootHash = (await manifest.GetReferenceAsync(new Hasher(), TestContext.Current.CancellationToken)).Hash;
+            VideoManifestService videoManifestService = new(new ChunkService());
+
+            // Action.
+            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(rootHash, chunkStore);
+
+            // Assert.
+            //the variants and the audio renditions of an Hls source are in its directory, as the source
+            Assert.Null(publishedManifest.Manifest);
+            Assert.Equal(
+                [(ValidationErrorType.InvalidVideoSource, expectedErrorMessage)],
                 publishedManifest.ValidationErrors.Select(e => (e.ErrorType, e.ErrorMessage)));
         }
 
@@ -675,18 +838,14 @@ namespace Etherna.Sdk.Tools.Video.Services
                         sourceRelativePath: "master.m3u8",
                         videoType: VideoType.Hls,
                         quality: null,
-                        totalSourceSize: 0,
-                        additionalFiles: [],
-                        directContentReference: SwarmReference.PlainZero),
-                    new VideoManifestVideoSource(
-                        sourceRelativePath: "720p/playlist.m3u8",
-                        videoType: VideoType.Hls,
-                        quality: null,
                         totalSourceSize: 45678,
+                        variants: [new("720p/playlist.m3u8", "720p", "avc1.64001f,mp4a.40.2", 45000)],
+                        audioRenditions: [],
                         additionalFiles:
                         [
-                            new("1.ts", SwarmReference.PlainZero),
-                            new("2.ts", SwarmReference.PlainZero)
+                            new("720p/playlist.m3u8", SwarmReference.PlainZero),
+                            new("720p/1.ts", SwarmReference.PlainZero),
+                            new("720p/2.ts", SwarmReference.PlainZero)
                         ],
                         directContentReference: SwarmReference.PlainZero)
                 ],

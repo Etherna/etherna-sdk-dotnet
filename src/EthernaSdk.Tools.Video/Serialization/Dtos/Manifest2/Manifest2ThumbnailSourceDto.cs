@@ -13,27 +13,15 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Sdk.Tools.Video.Models;
-using Etherna.SwarmSdk.Models;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2
 {
-    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase")]
     internal sealed class Manifest2ThumbnailSourceDto
     {
-        // Constructors.
-        public Manifest2ThumbnailSourceDto(
-            int width,
-            ImageType type,
-            SwarmUri path)
-        {
-            Width = width;
-            Type = type.ToString().ToLowerInvariant();
-            Path = path.ToString();
-        }
+        // Constructor.
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
         public Manifest2ThumbnailSourceDto() { }
 #pragma warning restore CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.

@@ -15,6 +15,7 @@
 using Etherna.Sdk.Tools.Video.Models;
 using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1;
 using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2;
+using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3;
 using Etherna.Sdk.Tools.Video.Services;
 using Etherna.SwarmSdk.Models;
 using System;
@@ -55,6 +56,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     VideoType.Mp4,
                     videoSourceDto.Quality,
                     videoSourceDto.Size ?? 100,
+                    [],
+                    [],
                     [],
                     SwarmReference.FromString(videoSourceDto.Reference)));
             }
@@ -194,6 +197,154 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     videoType,
                     videoSourceDto.Quality,
                     videoSourceDto.Size,
+                    [],
+                    [],
+                    [],
+                    null);
+
+                videoSources.Add(videoSource);
+            }
+
+            // Build manifest.
+            return (new VideoManifest(
+                detailsManifestDto.AspectRatio,
+                DateTimeOffset.FromUnixTimeSeconds(previewManifestDto.CreatedAt),
+                detailsManifestDto.Description,
+                TimeSpan.FromSeconds(previewManifestDto.Duration),
+                previewManifestDto.Title,
+                previewManifestDto.OwnerAddress,
+                detailsManifestDto.PersonalData,
+                videoSources,
+                thumbnail,
+                captions,
+                previewManifestDto.UpdatedAt.HasValue ?
+                    DateTimeOffset.FromUnixTimeSeconds(previewManifestDto.UpdatedAt.Value) :
+                    null), []);
+        }
+
+        public static async Task<(VideoManifest?, ValidationError[])> TryDeserializeManifest3Async(
+            SwarmReference manifestReference,
+            JsonElement previewManifestJsonElement,
+            SwarmResourceReader resourceReader)
+        {
+            ArgumentNullException.ThrowIfNull(resourceReader);
+            
+            // Get preview manifest.
+            var previewManifestDto = previewManifestJsonElement.Deserialize(PublishedManifestJsonSerializerContext.Default.Manifest3PreviewDto);
+            if (previewManifestDto is null)
+                return (null, [new ValidationError(ValidationErrorType.JsonConvert, "Empty json preview manifest")]);
+
+            // Get details manifest.
+            Manifest3DetailsDto? detailsManifestDto;
+            var detailsManifestStream = await resourceReader.GetFileStreamAsync($"{manifestReference}/details").ConfigureAwait(false);
+            await using (detailsManifestStream.ConfigureAwait(false))
+            {
+                detailsManifestDto = await JsonSerializer.DeserializeAsync(
+                    detailsManifestStream,
+                    PublishedManifestJsonSerializerContext.Default.Manifest3DetailsDto).ConfigureAwait(false);
+            }
+            if (detailsManifestDto is null)
+                return (null, [new ValidationError(ValidationErrorType.JsonConvert, "Empty json details manifest")]);
+            
+            // Validate manifests.
+            List<ValidationError> errors = [];
+            errors.AddRange(previewManifestDto.GetValidationErrors());
+            errors.AddRange(detailsManifestDto.GetValidationErrors());
+            if (errors.Count != 0)
+                return (null, errors.ToArray());
+            
+            // Parse additional data.
+            /* The manifest gives its entry points, as paths: their references are not resolved, and the files they
+             * lead to (as the streams of an Hls master playlist, and their segments) are found by a reader that knows
+             * the domain. */
+            //captions
+            List<VideoManifestCaptionSource> captions = [];
+            foreach (var captionDto in detailsManifestDto.Captions ?? [])
+            {
+                var captionFileName = captionDto.Path.Split(SwarmAddress.Separator).Last();
+
+                captions.Add(new(
+                    captionDto.Label,
+                    captionDto.Lang,
+                    captionFileName,
+                    null));
+            }
+            
+            //thumb sources
+            VideoManifestImage? thumbnail = null;
+            if (previewManifestDto.Thumbnail is not null)
+            {
+                List<VideoManifestImageSource> thumbnailSources = [];
+                foreach (var thumbnailSourceDto in previewManifestDto.Thumbnail.Sources ?? [])
+                {
+                    var imageType = Enum.Parse<ImageType>(thumbnailSourceDto.Type, true);
+
+                    var fileName = thumbnailSourceDto.Path.Split(SwarmAddress.Separator).Last();
+                    if (!Path.HasExtension(fileName))
+                        fileName += imageType switch
+                        {
+                            ImageType.Avif => ".avif",
+                            ImageType.Jpeg => ".jpeg",
+                            ImageType.Png => ".png",
+                            ImageType.Webp => ".webp",
+                            _ => throw new InvalidOperationException()
+                        };
+
+                    var thumbnailSource = new VideoManifestImageSource(
+                        fileName,
+                        imageType,
+                        thumbnailSourceDto.Width,
+                        null);
+                    
+                    thumbnailSources.Add(thumbnailSource);
+                }
+
+                thumbnail = new VideoManifestImage(
+                    previewManifestDto.Thumbnail.AspectRatio,
+                    previewManifestDto.Thumbnail.Blurhash,
+                    thumbnailSources);
+            }
+                
+            //video sources
+            List<VideoManifestVideoSource> videoSources = [];
+            foreach (var videoSourceDto in detailsManifestDto.Sources)
+            {
+                var videoType = Enum.Parse<VideoType>(videoSourceDto.Type, true);
+
+                var sourceDirectoryPath = VideoManifestVideoSource.GetManifestVideoSourceBaseDirectory(videoType);
+                if (!videoSourceDto.Path.StartsWith(sourceDirectoryPath, StringComparison.Ordinal))
+                    return (null, [new ValidationError(ValidationErrorType.InvalidVideoSource, "Invalid video source path")]);
+                var sourceRelativePath = videoSourceDto.Path[sourceDirectoryPath.Length..];
+
+                //the variants and the audio renditions of an Hls source are in its directory too
+                List<VideoManifestVideoSourceVariant> variants = [];
+                foreach (var variantDto in videoSourceDto.Variants ?? [])
+                {
+                    if (!variantDto.Path.StartsWith(sourceDirectoryPath, StringComparison.Ordinal))
+                        return (null, [new ValidationError(ValidationErrorType.InvalidVideoSource, "Invalid video variant path")]);
+                    variants.Add(new VideoManifestVideoSourceVariant(
+                        variantDto.Path[sourceDirectoryPath.Length..],
+                        variantDto.Quality,
+                        variantDto.Codecs,
+                        variantDto.Size));
+                }
+                List<VideoManifestVideoSourceAudioRendition> audioRenditions = [];
+                foreach (var audioRenditionDto in videoSourceDto.Audio ?? [])
+                {
+                    if (!audioRenditionDto.Path.StartsWith(sourceDirectoryPath, StringComparison.Ordinal))
+                        return (null, [new ValidationError(ValidationErrorType.InvalidVideoSource, "Invalid audio rendition path")]);
+                    audioRenditions.Add(new VideoManifestVideoSourceAudioRendition(
+                        audioRenditionDto.Path[sourceDirectoryPath.Length..],
+                        audioRenditionDto.Size));
+                }
+
+                var videoSource = new VideoManifestVideoSource(
+                    sourceRelativePath,
+                    videoType,
+                    videoSourceDto.Quality,
+                    videoSourceDto.Size,
+                    variants.ToArray(),
+                    audioRenditions.ToArray(),
                     [],
                     null);
 

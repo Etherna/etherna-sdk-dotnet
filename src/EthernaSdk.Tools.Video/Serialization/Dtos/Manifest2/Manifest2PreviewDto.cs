@@ -27,22 +27,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2
         // Consts.
         public const int TitleMaxLength = 200;
 
-        // Constructors.
-        public Manifest2PreviewDto(
-            string title,
-            long createdAt,
-            long? updatedAt,
-            EthAddress ownerEthAddress,
-            long duration,
-            Manifest2ThumbnailDto? thumbnail)
-        {
-            Title = title;
-            CreatedAt = createdAt;
-            UpdatedAt = updatedAt;
-            OwnerAddress = ownerEthAddress;
-            Duration = duration;
-            Thumbnail = thumbnail;
-        }
+        // Constructor.
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
         public Manifest2PreviewDto() { }
 #pragma warning restore CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.

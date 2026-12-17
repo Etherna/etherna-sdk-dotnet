@@ -26,10 +26,26 @@ namespace Etherna.Sdk.Tools.Video.Models
         VideoType videoType,
         string? quality,
         long totalSourceSize,
+        VideoManifestVideoSourceVariant[] variants,
+        VideoManifestVideoSourceAudioRendition[] audioRenditions,
         VideoManifestVideoSourceAdditionalFile[] additionalFiles,
         SwarmReference? directContentReference)
     {
         // Properties.
+        /// <summary>
+        /// The files of the source that are not its entry point, as the segments of an Hls stream: the mantaray
+        /// manifest lists them, the details of the manifest don't. A manifest read from Swarm has none
+        /// </summary>
+        public IEnumerable<(SwarmUri Uri, VideoManifestVideoSourceAdditionalFile File)> AdditionalFiles =>
+            additionalFiles.Select(f => (BuildUri(f.SourceRelativePath), f));
+
+        /// <summary>
+        /// The audio renditions that the master playlist of an Hls source of a 3.0 manifest lists, with the bytes of
+        /// their files. Empty for any other source
+        /// </summary>
+        public IEnumerable<(SwarmUri Uri, VideoManifestVideoSourceAudioRendition AudioRendition)> AudioRenditions =>
+            audioRenditions.Select(r => (BuildUri(r.SourceRelativePath), r));
+
         /// <summary>
         /// Content direct swarm reference. Used to link internal mantaray path to resource. A manifest read from Swarm
         /// doesn't resolve it: the content is at the uri of the source in the manifest (a v1 manifest gives the
@@ -64,20 +80,23 @@ namespace Etherna.Sdk.Tools.Video.Models
         public string SourceRelativePath { get; } = sourceRelativePath;
 
         /// <summary>
-        /// The video stream byte size
+        /// The bytes of the source, with every file it leads to: the file of an Mp4 source, the master playlist with
+        /// its variants and its audio renditions for the Hls source of a 3.0 manifest, a stream for a 2.x one
         /// </summary>
         public long TotalSourceSize { get; } = totalSourceSize;
+
+        /// <summary>
+        /// The variants that the master playlist of an Hls source of a 3.0 manifest lists, each with its quality, its
+        /// codecs and the bytes of its files. Empty for any other source
+        /// </summary>
+        public IEnumerable<(SwarmUri Uri, VideoManifestVideoSourceVariant Variant)> Variants =>
+            variants.Select(v => (BuildUri(v.SourceRelativePath), v));
 
         /// <summary>
         /// The video type, used to derive mime conten type
         /// </summary>
         public VideoType VideoType { get; } = videoType;
 
-        public IEnumerable<(SwarmUri Uri, VideoManifestVideoSourceAdditionalFile File)> AdditionalFiles =>
-            additionalFiles.Select(f => (new SwarmUri(
-                GetManifestVideoSourceBaseDirectory(VideoType) + f.SourceRelativePath,
-                UriKind.Relative), f));
-        
         // Methods.
         public override bool Equals(object? obj)
         {
@@ -91,7 +110,9 @@ namespace Etherna.Sdk.Tools.Video.Models
                    string.Equals(SourceRelativePath, other.SourceRelativePath, StringComparison.Ordinal) &&
                    TotalSourceSize.Equals(other.TotalSourceSize) &&
                    VideoType.Equals(other.VideoType) &&
-                   AdditionalFiles.SequenceEqual(other.AdditionalFiles);
+                   AdditionalFiles.SequenceEqual(other.AdditionalFiles) &&
+                   AudioRenditions.SequenceEqual(other.AudioRenditions) &&
+                   Variants.SequenceEqual(other.Variants);
         }
 
         public override int GetHashCode()
@@ -106,11 +127,22 @@ namespace Etherna.Sdk.Tools.Video.Models
             hashCode.Add(VideoType);
             foreach (var additionalFile in AdditionalFiles)
                 hashCode.Add(additionalFile);
+            foreach (var audioRendition in AudioRenditions)
+                hashCode.Add(audioRendition);
+            foreach (var variant in Variants)
+                hashCode.Add(variant);
             return hashCode.ToHashCode();
         }
-        
+
         // Static methods.
         public static string GetManifestVideoSourceBaseDirectory(VideoType videoType) =>
             $"sources/{videoType.ToString().ToLowerInvariant()}/";
+
+        // Helpers.
+        /// <summary>
+        /// Build the uri in the manifest of a file of the source, from its path relative to the source directory
+        /// </summary>
+        private SwarmUri BuildUri(string sourceRelativePath) =>
+            new(GetManifestVideoSourceBaseDirectory(VideoType) + sourceRelativePath, UriKind.Relative);
     }
 }

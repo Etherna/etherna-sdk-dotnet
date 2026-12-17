@@ -41,6 +41,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
         private const string SegmentByteRangeTag = "#EXT-X-BYTERANGE";
         private const string SegmentDurationTag = "#EXTINF";
         private const string StreamAudioAttribute = "AUDIO";
+        private const string StreamCodecsAttribute = "CODECS";
         private const string StreamResolutionAttribute = "RESOLUTION";
         private const string StreamTag = "#EXT-X-STREAM-INF";
         private const string TagPrefix = "#EXT";
@@ -178,7 +179,12 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     height = parsedHeight;
                 }
 
-                streams.Add(new HlsStreamInfo(lines[++i].Text, width, height, audioGroupId));
+                streams.Add(new HlsStreamInfo(
+                    lines[++i].Text,
+                    width,
+                    height,
+                    streamAttributes.GetValueOrDefault(StreamCodecsAttribute),
+                    audioGroupId));
             }
 
             /* The audio group of a variant stream is the one of audio renditions of the playlist, before or after the
