@@ -29,6 +29,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         public Video(
             string title,
             string description,
+            bool isNsfw,
             SubtitleFile[] subtitleFiles,
             ThumbnailFile[] thumbnailFiles,
             VideoEncodingBase videoEncoding)
@@ -43,6 +44,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                 throw new ArgumentException("Must exist at least a thumbnail");
 
             Description = description;
+            IsNsfw = isNsfw;
             SubtitleFiles = subtitleFiles;
             ThumbnailFiles = thumbnailFiles;
             Title = title;
@@ -66,6 +68,10 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// The duration of the video, which is the one of its encoding
         /// </summary>
         public TimeSpan Duration => VideoEncoding.Duration;
+        /// <summary>
+        /// Whether the author marked the video as not safe for work
+        /// </summary>
+        public bool IsNsfw { get; }
         public IReadOnlyCollection<SubtitleFile> SubtitleFiles { get; }
         /// <summary>
         /// The aspect ratio of the thumbnail images, which is not always the one of the video. It is taken

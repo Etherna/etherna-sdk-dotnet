@@ -32,6 +32,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         DateTimeOffset createdAt,
         string description,
         TimeSpan duration,
+        bool isNsfw,
         string title,
         EthAddress ownerEthAddress,
         string? personalData,
@@ -47,6 +48,11 @@ namespace Etherna.Sdk.Tools.Video.Models
         public DateTimeOffset CreatedAt { get; } = createdAt;
         public string Description { get; } = description;
         public TimeSpan Duration { get; } = duration;
+        /// <summary>
+        /// Whether the author marked the video as not safe for work, so that an index and a client can leave it out
+        /// of their default listings
+        /// </summary>
+        public bool IsNsfw { get; } = isNsfw;
         public string Title { get; } = title;
         public EthAddress OwnerEthAddress { get; } = ownerEthAddress;
         public VideoManifestPersonalData? PersonalData { get; } = TryParsePersonalData(personalData);
@@ -69,6 +75,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                    DateTimeOffset.Equals(CreatedAt, other.CreatedAt) &&
                    string.Equals(Description, other.Description, StringComparison.Ordinal) &&
                    Duration.Equals(other.Duration) &&
+                   IsNsfw == other.IsNsfw &&
                    string.Equals(Title, other.Title, StringComparison.Ordinal) &&
                    OwnerEthAddress.Equals(other.OwnerEthAddress) &&
                    EqualityComparer<VideoManifestPersonalData>.Default.Equals(PersonalData, other.PersonalData) &&
@@ -89,6 +96,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             hashCode.Add(CreatedAt);
             hashCode.Add(Description, StringComparer.Ordinal);
             hashCode.Add(Duration);
+            hashCode.Add(IsNsfw);
             hashCode.Add(Title, StringComparer.Ordinal);
             hashCode.Add(OwnerEthAddress);
             hashCode.Add(PersonalData);
@@ -150,7 +158,8 @@ namespace Etherna.Sdk.Tools.Video.Models
                 updatedAt: UpdatedAt?.ToUnixTimeSeconds(),
                 ownerEthAddress: OwnerEthAddress,
                 duration: (long)Duration.TotalSeconds,
-                thumbnail: thumbnailDto);
+                thumbnail: thumbnailDto,
+                nsfw: IsNsfw);
             return JsonSerializer.Serialize(manifestPreview, ManifestJsonSerializerContext.Default.Manifest3PreviewDto);
         }
         

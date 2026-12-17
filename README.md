@@ -404,6 +404,9 @@ lead to (as the segments of an HLS stream) are not looked for. The same service 
 It writes the schema version 3.0, which only the readers that know it read: the source of an HLS video is
 its master playlist, with the variants and the audio renditions it lists and the bytes of their files, so
 a player knows what a whole view weighs at each quality, and the details carry no postage batch.
+A video its author marks as not safe for work (`IsNsfw`) is marked in the preview of its manifest, the
+file the listings of an index and of a client are made of, so that they can leave it out by default
+without reading any other file. A manifest of an earlier version is not marked.
 Given the postage stamper of the upload, whose issuer counts the chunks in the buckets of the batch,
 and a compaction level, it places those chunks in the emptier buckets of the batch, so that the batch
 needs less depth. The calls sharing a stamper count once a chunk they repeat.
@@ -438,6 +441,7 @@ foreach (var variant in video.VideoEncoding.Variants)
 var updatedVideo = new Video(
     "A new title",
     video.Description,
+    video.IsNsfw,
     video.SubtitleFiles.ToArray(),
     video.ThumbnailFiles.ToArray(),
     video.VideoEncoding);

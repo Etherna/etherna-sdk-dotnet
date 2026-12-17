@@ -228,6 +228,21 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Equal(manifest, videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt, "personal data"));
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task BuildVideoAsync_RebuildsTheNsfwMarkerOfTheVideo(bool isNsfw)
+        {
+            // Setup.
+            var (_, publishedManifest) = await PublishVideoHelper(isHls: true, isNsfw: isNsfw);
+
+            // Action.
+            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+
+            // Assert.
+            Assert.Equal(isNsfw, video.IsNsfw);
+        }
+
         [Fact]
         public async Task BuildVideoAsync_RebuildsTheSubtitles()
         {
@@ -594,6 +609,21 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Equal(new SwarmUri("sources/mp4/720p.mp4", UriKind.Relative), uri);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task BuildVideoManifest_MapsTheNsfwMarkerOfTheVideo(bool isNsfw)
+        {
+            // Setup.
+            var video = await BuildVideoHelper(await BuildHlsVideoEncodingHelper(), isNsfw: isNsfw);
+
+            // Action.
+            var manifest = videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt);
+
+            // Assert.
+            Assert.Equal(isNsfw, manifest.IsNsfw);
+        }
+
         [Fact]
         public async Task BuildVideoManifest_MapsTheSubtitlesAsCaptions()
         {
@@ -770,6 +800,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 CreatedAt,
                 "Description",
                 TimeSpan.FromSeconds(12),
+                false,
                 "Title",
                 OwnerAddress,
                 null,
@@ -865,10 +896,12 @@ namespace Etherna.Sdk.Tools.Video.Services
         private async Task<Models.Video> BuildVideoHelper(
             VideoEncodingBase videoEncoding,
             ThumbnailFile[]? thumbnails = null,
-            SubtitleFile[]? subtitles = null) =>
+            SubtitleFile[]? subtitles = null,
+            bool isNsfw = false) =>
             new(
                 "Title",
                 "Description",
+                isNsfw,
                 subtitles ?? [],
                 thumbnails ?? [await BuildThumbnailFileHelper("thumb.jpg", 480, 270, 20)],
                 videoEncoding);
@@ -909,10 +942,12 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// </summary>
         /// <param name="videoEncoding">The encoding of the video</param>
         /// <param name="asManifest2">Whether the manifest is written as a 2.1 one, as it was before 3.0</param>
+        /// <param name="isNsfw">Whether the video is marked as not safe for work</param>
         /// <returns>The manifest written as 3.0, with the references of its files, and the one read back</returns>
         private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishEncodingHelper(
             VideoEncodingBase videoEncoding,
-            bool asManifest2 = false)
+            bool asManifest2 = false,
+            bool isNsfw = false)
         {
             // Thumbnails and subtitles.
             List<ThumbnailFile> thumbnails = [];
@@ -937,7 +972,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Publish.
             var manifest = videoMappingService.BuildVideoManifest(
-                new Models.Video("Title", "Description", [subtitle], thumbnails.ToArray(), videoEncoding),
+                new Models.Video("Title", "Description", isNsfw, [subtitle], thumbnails.ToArray(), videoEncoding),
                 OwnerAddress,
                 CreatedAt,
                 "personal data");
@@ -1046,7 +1081,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// <returns>The manifest written, with the references of its files, and the one read back</returns>
         private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishVideoHelper(
             bool isHls,
-            (int Height, int Width)[]? resolutions = null)
+            (int Height, int Width)[]? resolutions = null,
+            bool isNsfw = false)
         {
             // Encoding.
             var encodingDirectory = Path.Combine(directory, "source", "video");
@@ -1090,7 +1126,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 videoEncoding = new Mp4VideoEncoding(TimeSpan.FromSeconds(12), encodingDirectory, variants.ToArray());
             }
 
-            return await PublishEncodingHelper(videoEncoding);
+            return await PublishEncodingHelper(videoEncoding, isNsfw: isNsfw);
         }
 
         /// <summary>

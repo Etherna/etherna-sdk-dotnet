@@ -88,6 +88,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 DateTimeOffset.FromUnixTimeMilliseconds(manifestDto.CreatedAt ?? 0),
                 manifestDto.Description,
                 TimeSpan.FromSeconds(manifestDto.Duration),
+                false, //the marker is a field of 3.0: an earlier manifest is not marked
                 manifestDto.Title,
                 manifestDto.OwnerAddress,
                 manifestDto.PersonalData,
@@ -211,6 +212,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 DateTimeOffset.FromUnixTimeSeconds(previewManifestDto.CreatedAt),
                 detailsManifestDto.Description,
                 TimeSpan.FromSeconds(previewManifestDto.Duration),
+                false, //the marker is a field of 3.0: an earlier manifest is not marked
                 previewManifestDto.Title,
                 previewManifestDto.OwnerAddress,
                 detailsManifestDto.PersonalData,
@@ -357,6 +359,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 DateTimeOffset.FromUnixTimeSeconds(previewManifestDto.CreatedAt),
                 detailsManifestDto.Description,
                 TimeSpan.FromSeconds(previewManifestDto.Duration),
+                previewManifestDto.Nsfw,
                 previewManifestDto.Title,
                 previewManifestDto.OwnerAddress,
                 detailsManifestDto.PersonalData,
