@@ -29,7 +29,45 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         // Fields.
         private static readonly SwarmAddress FileAddress = SwarmAddress.FromString($"{new string('a', 64)}/video.mp4");
 
+        // Classes.
+        /// <summary>
+        /// The content of a file whose read is canceled as it arrives
+        /// </summary>
+        private sealed class CanceledContentStream(CancellationTokenSource cancellationTokenSource)
+            : MemoryStream(new byte[100])
+        {
+            public bool IsDisposed { get; private set; }
+
+            public override async ValueTask<int> ReadAsync(
+                Memory<byte> buffer,
+                CancellationToken cancellationToken = default)
+            {
+                await cancellationTokenSource.CancelAsync();
+                return await base.ReadAsync(buffer, cancellationToken);
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                IsDisposed = true;
+                base.Dispose(disposing);
+            }
+        }
+
         // Tests.
+        [Fact]
+        public async Task ExistsAsync_PropagatesTheCancellationOfTheCaller()
+        {
+            // Setup.
+            var swarmUFile = new SwarmUFile(
+                BuildSwarmClientHelper(new SwarmResponseHeaders(new Dictionary<string, IEnumerable<string>>())),
+                new SwarmUUri(FileAddress));
+
+            // Action and assert.
+            //a canceled request is not a file the node doesn't find
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => swarmUFile.ExistsAsync(cancellationToken: new CancellationToken(true)));
+        }
+
         [Fact]
         public async Task GetByteSizeAsync_ThrowsInvalidOperationExceptionForAFileWithNoDeclaredLength()
         {
@@ -42,7 +80,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 new SwarmUUri(FileAddress));
 
             // Action.
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => swarmUFile.GetByteSizeAsync());
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => swarmUFile.GetByteSizeAsync(
+                cancellationToken: TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Contains(FileAddress.ToString(), exception.Message, StringComparison.Ordinal);
@@ -57,10 +96,44 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 new SwarmUUri(FileAddress));
 
             // Action.
-            var exception = await Assert.ThrowsAsync<IOException>(() => swarmUFile.GetByteSizeAsync());
+            var exception = await Assert.ThrowsAsync<IOException>(() => swarmUFile.GetByteSizeAsync(
+                cancellationToken: TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Contains(FileAddress.ToString(), exception.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task ReadToByteArrayAsync_ReleasesTheContentWhenTheReadIsCanceled()
+        {
+            // Setup.
+            using var cancellationTokenSource = new CancellationTokenSource();
+            using var content = new CanceledContentStream(cancellationTokenSource);
+            var swarmClientMock = new Mock<ISwarmClient>();
+            swarmClientMock.Setup(c => c.GetFileAsync(
+                    It.IsAny<SwarmAddress>(),
+                    It.IsAny<bool?>(),
+                    It.IsAny<RedundancyLevel?>(),
+                    It.IsAny<RedundancyStrategy?>(),
+                    It.IsAny<bool?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<int?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new FileResponse(
+                    new SwarmResponseHeaders(new Dictionary<string, IEnumerable<string>>()),
+                    content));
+            var swarmUFile = new SwarmUFile(swarmClientMock.Object, new SwarmUUri(FileAddress));
+
+            // Action.
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => swarmUFile.ReadToByteArrayAsync(cancellationToken: cancellationTokenSource.Token));
+
+            // Assert.
+            //the content holds the connection to the node
+            Assert.True(content.IsDisposed);
         }
 
         // Helpers.
@@ -78,7 +151,14 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                     It.IsAny<bool?>(),
                     It.IsAny<string?>(),
                     It.IsAny<CancellationToken>()))
-                .ReturnsAsync(fileHeaders);
+                .Returns(new InvocationFunc(invocation =>
+                {
+                    //as the client, it sends no canceled request
+                    var cancellationToken = (CancellationToken)invocation.Arguments[^1]!;
+                    return cancellationToken.IsCancellationRequested ?
+                        Task.FromCanceled<SwarmResponseHeaders?>(cancellationToken) :
+                        Task.FromResult(fileHeaders);
+                }));
             return swarmClientMock.Object;
         }
     }

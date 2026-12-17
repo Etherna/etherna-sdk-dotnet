@@ -30,6 +30,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
@@ -53,7 +54,8 @@ namespace Etherna.Sdk.Tools.Video.Services
             string chunksDirectory,
             bool createDirectory = true,
             IPostageStamper? postageStamper = null,
-            ushort compactLevel = 0)
+            ushort compactLevel = 0,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(manifest);
             
@@ -79,14 +81,16 @@ namespace Etherna.Sdk.Tools.Video.Services
                     createDirectory),
                 previewManifestByteArray,
                 postageStamper,
-                compactLevel).ConfigureAwait(false);
+                compactLevel,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             var detailsManifestHash = await chunkService.WriteDataChunksAsync(
                 new LocalDirectoryChunkStore(
                     chunksDirectory,
                     createDirectory),
                 detailsManifestByteArray,
                 postageStamper,
-                compactLevel).ConfigureAwait(false);
+                compactLevel,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             
             // Create mantaray root manifest.
             var chunkStore = new LocalDirectoryChunkStore(chunksDirectory, createDirectory);
@@ -188,7 +192,9 @@ namespace Etherna.Sdk.Tools.Video.Services
                         }));
             }
 
-            var manifestReference = await mantarayManifest.GetReferenceAsync(new Hasher()).ConfigureAwait(false);
+            var manifestReference = await mantarayManifest.GetReferenceAsync(
+                new Hasher(),
+                cancellationToken).ConfigureAwait(false);
             logger.VideoManifestChunksCreated(manifestReference, chunksDirectory);
 
             return manifestReference;
@@ -196,34 +202,42 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         public Task<PublishedVideoManifest> GetPublishedVideoManifestAsync(
             SwarmReference manifestReference,
-            IReadOnlyChunkStore chunkStore) =>
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default) =>
             GetPublishedVideoManifestAsync(
                 manifestReference,
-                new SwarmResourceReader(chunkService, chunkStore));
+                new SwarmResourceReader(chunkService, chunkStore),
+                cancellationToken);
 
         public Task<PublishedVideoManifest> GetPublishedVideoManifestAsync(
             SwarmReference manifestReference,
-            IUFileProvider uFileProvider)
+            IUFileProvider uFileProvider,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(uFileProvider);
 
             return GetPublishedVideoManifestAsync(
                 manifestReference,
-                new SwarmResourceReader(uFileProvider));
+                new SwarmResourceReader(uFileProvider),
+                cancellationToken);
         }
 
         // Helpers.
         private async Task<PublishedVideoManifest> GetPublishedVideoManifestAsync(
             SwarmReference manifestReference,
-            SwarmResourceReader resourceReader)
+            SwarmResourceReader resourceReader,
+            CancellationToken cancellationToken)
         {
             JsonElement rootManifestJsonElement;
-            var rootManifestStream = await resourceReader.GetFileStreamAsync(manifestReference).ConfigureAwait(false);
+            var rootManifestStream = await resourceReader.GetFileStreamAsync(
+                manifestReference,
+                cancellationToken).ConfigureAwait(false);
             await using (rootManifestStream.ConfigureAwait(false))
             {
                 rootManifestJsonElement = await JsonSerializer.DeserializeAsync(
                     rootManifestStream,
-                    PublishedManifestJsonSerializerContext.Default.JsonElement).ConfigureAwait(false);
+                    PublishedManifestJsonSerializerContext.Default.JsonElement,
+                    cancellationToken).ConfigureAwait(false);
             }
 
             // Find version.
@@ -245,8 +259,16 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (videoManifest, errors) = version.Major switch
             {
                 1 => ManifestSerializer.TryDeserializeManifest1(rootManifestJsonElement),
-                2 => await ManifestSerializer.TryDeserializeManifest2Async(manifestReference, rootManifestJsonElement, resourceReader).ConfigureAwait(false),
-                3 => await ManifestSerializer.TryDeserializeManifest3Async(manifestReference, rootManifestJsonElement, resourceReader).ConfigureAwait(false),
+                2 => await ManifestSerializer.TryDeserializeManifest2Async(
+                    manifestReference,
+                    rootManifestJsonElement,
+                    resourceReader,
+                    cancellationToken).ConfigureAwait(false),
+                3 => await ManifestSerializer.TryDeserializeManifest3Async(
+                    manifestReference,
+                    rootManifestJsonElement,
+                    resourceReader,
+                    cancellationToken).ConfigureAwait(false),
                 _ => (null, [new ValidationError(ValidationErrorType.UnsupportedManifestVersion, $"Unsupported manifest version: {version}")])
             };
 

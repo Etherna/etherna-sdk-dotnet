@@ -23,6 +23,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.UniversalFiles
@@ -39,7 +40,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         // Protected methods.
         [SuppressMessage("Design", "CA1031:Do not catch general exception types")]
         protected override async Task<(bool Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> ExistsAsync(
-            UUri absoluteUri)
+            UUri absoluteUri,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
             
@@ -50,12 +52,15 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             // Try to get file head.
             try
             {
-                var headers = await swarmClient.TryGetFileHeadersAsync(absoluteUri.OriginalUri).ConfigureAwait(false);
+                var headers = await swarmClient.TryGetFileHeadersAsync(
+                    absoluteUri.OriginalUri,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (headers is null)
                     return (false, null);
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
+                //a request canceled by the caller is not a failed one: the cancellation propagates
                 logger.SwarmFileHeadersRequestFailed(absoluteUri.OriginalUri, e);
                 return (false, null);
             }
@@ -64,38 +69,45 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         }
 
         protected override async Task<(long Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> GetByteSizeAsync(
-            UUri absoluteUri)
+            UUri absoluteUri,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
             
             // The node answers no headers for a file it doesn't find, and headers without a length for one it can't size.
-            var headers = await swarmClient.TryGetFileHeadersAsync(SwarmAddress.FromString(absoluteUri.OriginalUri)).ConfigureAwait(false) ??
-                          throw new IOException($"Can't retrieve Swarm file at {absoluteUri.OriginalUri}");
+            var headers = await swarmClient.TryGetFileHeadersAsync(
+                    SwarmAddress.FromString(absoluteUri.OriginalUri),
+                    cancellationToken: cancellationToken).ConfigureAwait(false) ??
+                throw new IOException($"Can't retrieve Swarm file at {absoluteUri.OriginalUri}");
             if (headers.ContentLength is null)
                 throw new InvalidOperationException($"The node declares no length for Swarm file {absoluteUri.OriginalUri}");
             return (headers.ContentLength.Value, null);
         }
 
-        protected override async Task<(byte[] ByteArray, Encoding? Encoding)> ReadToByteArrayAsync(UUri absoluteUri)
+        protected override async Task<(byte[] ByteArray, Encoding? Encoding)> ReadToByteArrayAsync(
+            UUri absoluteUri,
+            CancellationToken cancellationToken)
         {
-            var (contentStream, encoding) = await ReadToStreamAsync(absoluteUri).ConfigureAwait(false);
+            var (contentStream, encoding) = await ReadToStreamAsync(absoluteUri, cancellationToken).ConfigureAwait(false);
             
-            // Copy stream to memory stream.
-            using var memoryStream = new MemoryStream();
-            await contentStream.CopyToAsync(memoryStream).ConfigureAwait(false);
-            memoryStream.Position = 0;
-            
-            var byteArrayContent = memoryStream.ToArray();
-            await contentStream.DisposeAsync().ConfigureAwait(false);
-
-            return (byteArrayContent, encoding);
+            // Copy stream to memory stream. The content stream is released also when the copy fails, or is canceled.
+            await using (contentStream.ConfigureAwait(false))
+            {
+                using var memoryStream = new MemoryStream();
+                await contentStream.CopyToAsync(memoryStream, cancellationToken).ConfigureAwait(false);
+                return (memoryStream.ToArray(), encoding);
+            }
         }
 
-        protected override async Task<(Stream Stream, Encoding? Encoding)> ReadToStreamAsync(UUri absoluteUri)
+        protected override async Task<(Stream Stream, Encoding? Encoding)> ReadToStreamAsync(
+            UUri absoluteUri,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
             
-            var result = await swarmClient.GetFileAsync(absoluteUri.OriginalUri).ConfigureAwait(false);
+            var result = await swarmClient.GetFileAsync(
+                absoluteUri.OriginalUri,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             
             // Try to extract the encoding from the Content-Type header.
             Encoding? contentEncoding = null;
@@ -109,13 +121,15 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         }
 
         protected override Task<string?> TryGetFileNameAsync(
-            UUri absoluteUri)
+            UUri absoluteUri,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
 
             return SwarmAddressResolver.TryGetFileNameAsync(
                 SwarmAddress.FromString(absoluteUri.OriginalUri),
-                new SwarmClientChunkStore(swarmClient));
+                new SwarmClientChunkStore(swarmClient),
+                cancellationToken: cancellationToken);
         }
     }
 }

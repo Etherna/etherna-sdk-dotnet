@@ -15,6 +15,7 @@
 using Etherna.Sdk.Tools.UniversalFiles;
 using Etherna.SwarmSdk.Models;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Models
@@ -50,6 +51,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// <param name="imageType">The type of the image</param>
         /// <param name="width">The canvas width (in pixels)</param>
         /// <param name="swarmReference">The reference of the file on Swarm, when it is already there</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The thumbnail file</returns>
         public static async Task<ThumbnailFile> BuildNewAsync(
             UFile uFile,
@@ -57,7 +59,8 @@ namespace Etherna.Sdk.Tools.Video.Models
             int height,
             ImageType imageType,
             int width,
-            SwarmReference? swarmReference = null)
+            SwarmReference? swarmReference = null,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(blurhash);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
@@ -65,8 +68,8 @@ namespace Etherna.Sdk.Tools.Video.Models
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
 
             // Get file info.
-            var byteSize = await uFile.GetByteSizeAsync().ConfigureAwait(false);
-            var fileName = await uFile.TryGetFileNameAsync().ConfigureAwait(false) ??
+            var byteSize = await uFile.GetByteSizeAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            var fileName = await uFile.TryGetFileNameAsync(cancellationToken: cancellationToken).ConfigureAwait(false) ??
                            throw new InvalidOperationException($"Can't get file name from {uFile.FileUri.OriginalUri}");
 
             return new ThumbnailFile(

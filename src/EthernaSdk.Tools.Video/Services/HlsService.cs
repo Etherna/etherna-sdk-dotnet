@@ -20,6 +20,7 @@ using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
@@ -34,7 +35,8 @@ namespace Etherna.Sdk.Tools.Video.Services
             FileBase masterFile,
             SwarmAddress? masterSwarmAddress,
             HlsMasterPlaylist masterPlaylist,
-            IReadOnlyChunkStore chunkStore)
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(masterFile);
             ArgumentNullException.ThrowIfNull(masterPlaylist);
@@ -57,7 +59,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 var streamPlaylistFile = await uFileProvider.BuildFileAsync(
                     CombinePlaylistUri(masterFileDirectory, stream.Uri),
                     streamSwarmAddress,
-                    chunkStore).ConfigureAwait(false);
+                    chunkStore,
+                    cancellationToken).ConfigureAwait(false);
                 
                 // Parse stream playlist.
                 var variant = await ParseVideoVariantFromHlsStreamPlaylistFileAsync(
@@ -66,7 +69,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                     height,
                     width,
                     stream.Codecs,
-                    chunkStore).ConfigureAwait(false);
+                    chunkStore,
+                    cancellationToken).ConfigureAwait(false);
                 
                 variants.Add(variant);
             }
@@ -93,10 +97,15 @@ namespace Etherna.Sdk.Tools.Video.Services
                 var renditionPlaylistFile = await uFileProvider.BuildFileAsync(
                     CombinePlaylistUri(masterFileDirectory, rendition.Uri),
                     renditionSwarmAddress,
-                    chunkStore).ConfigureAwait(false);
+                    chunkStore,
+                    cancellationToken).ConfigureAwait(false);
                 audioRenditions.Add(new HlsAudioRendition(
                     renditionPlaylistFile,
-                    await BuildMediaFilesAsync(renditionPlaylistFile, renditionSwarmAddress, chunkStore).ConfigureAwait(false)));
+                    await BuildMediaFilesAsync(
+                        renditionPlaylistFile,
+                        renditionSwarmAddress,
+                        chunkStore,
+                        cancellationToken).ConfigureAwait(false)));
             }
 
             return new HlsVideoEncoding(
@@ -113,25 +122,32 @@ namespace Etherna.Sdk.Tools.Video.Services
             int height,
             int width,
             string? codecs,
-            IReadOnlyChunkStore chunkStore)
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(streamPlaylistFile);
 
             return new HlsVideoVariant(
                 streamPlaylistFile,
-                await BuildMediaFilesAsync(streamPlaylistFile, streamPlaylistSwarmAddress, chunkStore).ConfigureAwait(false),
+                await BuildMediaFilesAsync(
+                    streamPlaylistFile,
+                    streamPlaylistSwarmAddress,
+                    chunkStore,
+                    cancellationToken).ConfigureAwait(false),
                 height,
                 width,
                 codecs);
         }
 
-        public async Task<HlsMasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(FileBase hlsPlaylist)
+        public async Task<HlsMasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(
+            FileBase hlsPlaylist,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(hlsPlaylist);
 
             // A master playlist lists its variant streams, which a media playlist can't carry (RFC 8216, 4.3.4).
             return HlsPlaylistParser.TryParseMasterPlaylist(
-                await hlsPlaylist.ReadToStringAsync().ConfigureAwait(false),
+                await hlsPlaylist.ReadToStringAsync(cancellationToken).ConfigureAwait(false),
                 out var masterPlaylist) ?
                 masterPlaylist :
                 null;
@@ -144,11 +160,12 @@ namespace Etherna.Sdk.Tools.Video.Services
         private async Task<FileBase[]> BuildMediaFilesAsync(
             FileBase playlistFile,
             SwarmAddress? playlistSwarmAddress,
-            IReadOnlyChunkStore chunkStore)
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken)
         {
             var playlistDirectory = GetPlaylistDirectory(playlistFile.UUri);
             var (fileUris, hasSegments) = HlsPlaylistParser.ParseMediaPlaylist(
-                await playlistFile.ReadToStringAsync().ConfigureAwait(false));
+                await playlistFile.ReadToStringAsync(cancellationToken).ConfigureAwait(false));
             if (!hasSegments)
                 throw new InvalidOperationException("The media playlist lists no segment");
 
@@ -157,7 +174,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 files.Add(await uFileProvider.BuildFileAsync(
                     CombinePlaylistUri(playlistDirectory, fileUri),
                     CombinePlaylistAddress(playlistSwarmAddress, fileUri),
-                    chunkStore).ConfigureAwait(false));
+                    chunkStore,
+                    cancellationToken).ConfigureAwait(false));
             return files.ToArray();
         }
 

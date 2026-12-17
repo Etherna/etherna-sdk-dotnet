@@ -72,6 +72,9 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 HttpRequestMessage request,
                 CancellationToken cancellationToken)
             {
+                //as a real handler, it sends no canceled request
+                cancellationToken.ThrowIfCancellationRequested();
+
                 var response = respond(request);
                 response.RequestMessage = request;
                 return Task.FromResult(response);
@@ -110,7 +113,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 }));
 
             // Action.
-            var exists = await uFile.ExistsAsync();
+            var exists = await uFile.ExistsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.True(exists);
@@ -133,7 +136,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 }));
 
             // Action.
-            var exists = await uFile.ExistsAsync();
+            var exists = await uFile.ExistsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.True(exists);
@@ -152,7 +155,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 logger);
 
             // Action.
-            var exists = await uFile.ExistsAsync();
+            var exists = await uFile.ExistsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.False(exists);
@@ -182,7 +185,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 logger);
 
             // Action.
-            var exists = await uFile.ExistsAsync();
+            var exists = await uFile.ExistsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.False(exists);
@@ -217,7 +220,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 }));
 
             // Action.
-            var byteSize = await uFile.GetByteSizeAsync();
+            var byteSize = await uFile.GetByteSizeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(OnlineFileContent.Length, byteSize);
@@ -240,7 +243,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 }));
 
             // Action.
-            var byteSize = await uFile.GetByteSizeAsync();
+            var byteSize = await uFile.GetByteSizeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(OnlineFileContent.Length, byteSize);
@@ -261,11 +264,41 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 }));
 
             // Action.
-            var byteSize = await uFile.GetByteSizeAsync();
+            var byteSize = await uFile.GetByteSizeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(OnlineFileContent.Length, byteSize);
             Assert.Equal([HttpMethod.Head], requestMethods);
+        }
+
+        [Theory]
+        [InlineData(nameof(UFile.ExistsAsync))]
+        [InlineData(nameof(UFile.GetByteSizeAsync))]
+        [InlineData(nameof(UFile.ReadToByteArrayAsync))]
+        [InlineData(nameof(UFile.ReadToStreamAsync))]
+        public async Task OnlineReads_PropagateTheCancellationOfTheCaller(string readMethod)
+        {
+            // Setup.
+            var logger = new RecordingLogger<BasicUFile>();
+            var uFile = new BasicUFile(
+                new BasicUUri(OnlineFileUri),
+                BuildHttpClientFactory(BuildOnlineFileResponse),
+                logger);
+            var canceledToken = new CancellationToken(true);
+
+            // Action.
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => readMethod switch
+            {
+                nameof(UFile.ExistsAsync) => uFile.ExistsAsync(cancellationToken: canceledToken),
+                nameof(UFile.GetByteSizeAsync) => uFile.GetByteSizeAsync(cancellationToken: canceledToken),
+                nameof(UFile.ReadToByteArrayAsync) => uFile.ReadToByteArrayAsync(cancellationToken: canceledToken),
+                nameof(UFile.ReadToStreamAsync) => uFile.ReadToStreamAsync(cancellationToken: canceledToken),
+                _ => throw new ArgumentOutOfRangeException(nameof(readMethod))
+            });
+
+            // Assert.
+            //a canceled request is not a failed one
+            Assert.Empty(logger.Events);
         }
 
         [Theory]
@@ -282,9 +315,12 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             // Action.
             var exception = await Assert.ThrowsAsync<IOException>(() => readMethod switch
             {
-                nameof(UFile.GetByteSizeAsync) => uFile.GetByteSizeAsync(),
-                nameof(UFile.ReadToByteArrayAsync) => uFile.ReadToByteArrayAsync(),
-                nameof(UFile.ReadToStreamAsync) => uFile.ReadToStreamAsync(),
+                nameof(UFile.GetByteSizeAsync) => uFile.GetByteSizeAsync(
+                    cancellationToken: TestContext.Current.CancellationToken),
+                nameof(UFile.ReadToByteArrayAsync) => uFile.ReadToByteArrayAsync(
+                    cancellationToken: TestContext.Current.CancellationToken),
+                nameof(UFile.ReadToStreamAsync) => uFile.ReadToStreamAsync(
+                    cancellationToken: TestContext.Current.CancellationToken),
                 _ => throw new ArgumentOutOfRangeException(nameof(readMethod))
             });
 
@@ -304,7 +340,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 logger);
 
             // Action.
-            await Assert.ThrowsAsync<IOException>(() => uFile.ReadToByteArrayAsync());
+            await Assert.ThrowsAsync<IOException>(() => uFile.ReadToByteArrayAsync(
+                cancellationToken: TestContext.Current.CancellationToken));
 
             // Assert.
             var logEvent = Assert.Single(logger.Events);
@@ -320,7 +357,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 BuildHttpClientFactory(BuildOnlineFileResponse));
 
             // Action.
-            var (byteArray, encoding) = await uFile.ReadToByteArrayAsync();
+            var (byteArray, encoding) = await uFile.ReadToByteArrayAsync(
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(OnlineFileContent, byteArray);
@@ -340,7 +378,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 }));
 
             // Action.
-            var (stream, _) = await uFile.ReadToStreamAsync();
+            var (stream, _) = await uFile.ReadToStreamAsync(cancellationToken: TestContext.Current.CancellationToken);
             var isDisposedBeforeStream = responseContentStream.IsDisposed;
             await stream.DisposeAsync();
 
@@ -358,7 +396,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 BuildHttpClientFactory(BuildOnlineFileResponse));
 
             // Action.
-            var (stream, encoding) = await uFile.ReadToStreamAsync();
+            var (stream, encoding) = await uFile.ReadToStreamAsync(cancellationToken: TestContext.Current.CancellationToken);
             await using var _ = stream;
             using var memoryStream = new MemoryStream();
             await stream.CopyToAsync(memoryStream, TestContext.Current.CancellationToken);
@@ -383,7 +421,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             var uFile = new BasicUFile(new BasicUUri(onlineFileUri), new Mock<IHttpClientFactory>().Object);
 
             // Action.
-            var fileName = await uFile.TryGetFileNameAsync();
+            var fileName = await uFile.TryGetFileNameAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(expectedFileName, fileName);

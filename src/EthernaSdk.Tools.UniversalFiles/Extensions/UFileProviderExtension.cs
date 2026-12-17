@@ -17,6 +17,7 @@ using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
@@ -28,14 +29,18 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
         /// </summary>
         /// <param name="fileProvider">The file provider</param>
         /// <param name="uuri">The uri of the file</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The file, without a reference on Swarm</returns>
         public static async Task<FileBase> BuildFileAsync(
             this IUFileProvider fileProvider,
-            UUri uuri)
+            UUri uuri,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(fileProvider);
 
-            return await FileBase.BuildFromUFileAsync(fileProvider.BuildNewUFile(uuri)).ConfigureAwait(false);
+            return await FileBase.BuildFromUFileAsync(
+                fileProvider.BuildNewUFile(uuri),
+                cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -46,18 +51,21 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
         /// <param name="uuri">The uri of the file</param>
         /// <param name="swarmAddress">The address of the file on Swarm, null when it isn't there</param>
         /// <param name="chunkStore">The chunk store resolving the reference of the address</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The file, with its reference on Swarm when it has an address there</returns>
         public static async Task<FileBase> BuildFileAsync(
             this IUFileProvider fileProvider,
             UUri uuri,
             SwarmAddress? swarmAddress,
-            IReadOnlyChunkStore chunkStore)
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default)
         {
-            var file = await fileProvider.BuildFileAsync(uuri).ConfigureAwait(false);
+            var file = await fileProvider.BuildFileAsync(uuri, cancellationToken).ConfigureAwait(false);
             if (swarmAddress is not null)
                 file.SwarmReference = await SwarmAddressResolver.ResolveReferenceAsync(
                     swarmAddress.Value,
-                    chunkStore).ConfigureAwait(false);
+                    chunkStore,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
 
             return file;
         }
@@ -67,11 +75,13 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
         /// </summary>
         /// <param name="fileProvider">The file provider</param>
         /// <param name="path">The path of the file, absolute or relative to the current directory</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The file, without a reference on Swarm</returns>
         public static Task<FileBase> BuildLocalFileAsync(
             this IUFileProvider fileProvider,
-            string path) =>
-            fileProvider.BuildFileAsync(new BasicUUri(path, UUriKind.Local));
+            string path,
+            CancellationToken cancellationToken = default) =>
+            fileProvider.BuildFileAsync(new BasicUUri(path, UUriKind.Local), cancellationToken);
 
         public static SwarmUFile BuildNewUFile(
             this IUFileProvider fileProvider,
@@ -89,14 +99,16 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
         /// <param name="fileProvider">The file provider, with the Swarm files registered</param>
         /// <param name="swarmAddress">The address of the file</param>
         /// <param name="chunkStore">The chunk store resolving the reference of the address</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The file, with its reference when a chunk store is given</returns>
         public static Task<FileBase> BuildSwarmFileAsync(
             this IUFileProvider fileProvider,
             SwarmAddress swarmAddress,
-            IReadOnlyChunkStore? chunkStore = null) =>
+            IReadOnlyChunkStore? chunkStore = null,
+            CancellationToken cancellationToken = default) =>
             chunkStore is null ?
-                fileProvider.BuildFileAsync(new SwarmUUri(swarmAddress)) :
-                fileProvider.BuildFileAsync(new SwarmUUri(swarmAddress), swarmAddress, chunkStore);
+                fileProvider.BuildFileAsync(new SwarmUUri(swarmAddress), cancellationToken) :
+                fileProvider.BuildFileAsync(new SwarmUUri(swarmAddress), swarmAddress, chunkStore, cancellationToken);
 
         public static UFileProvider UseSwarmUFiles(
             this UFileProvider fileProvider,

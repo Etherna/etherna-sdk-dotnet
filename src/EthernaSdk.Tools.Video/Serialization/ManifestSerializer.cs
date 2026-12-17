@@ -24,6 +24,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Serialization
@@ -103,7 +104,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization
         public static async Task<(VideoManifest?, ValidationError[])> TryDeserializeManifest2Async(
             SwarmReference manifestReference,
             JsonElement previewManifestJsonElement,
-            SwarmResourceReader resourceReader)
+            SwarmResourceReader resourceReader,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(resourceReader);
             
@@ -114,12 +116,15 @@ namespace Etherna.Sdk.Tools.Video.Serialization
 
             // Get details manifest.
             Manifest2DetailsDto? detailsManifestDto;
-            var detailsManifestStream = await resourceReader.GetFileStreamAsync($"{manifestReference}/details").ConfigureAwait(false);
+            var detailsManifestStream = await resourceReader.GetFileStreamAsync(
+                $"{manifestReference}/details",
+                cancellationToken).ConfigureAwait(false);
             await using (detailsManifestStream.ConfigureAwait(false))
             {
                 detailsManifestDto = await JsonSerializer.DeserializeAsync(
                     detailsManifestStream,
-                    PublishedManifestJsonSerializerContext.Default.Manifest2DetailsDto).ConfigureAwait(false);
+                    PublishedManifestJsonSerializerContext.Default.Manifest2DetailsDto,
+                    cancellationToken).ConfigureAwait(false);
             }
             if (detailsManifestDto is null)
                 return (null, [new ValidationError(ValidationErrorType.JsonConvert, "Empty json details manifest")]);
@@ -227,7 +232,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization
         public static async Task<(VideoManifest?, ValidationError[])> TryDeserializeManifest3Async(
             SwarmReference manifestReference,
             JsonElement previewManifestJsonElement,
-            SwarmResourceReader resourceReader)
+            SwarmResourceReader resourceReader,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(resourceReader);
             
@@ -238,12 +244,15 @@ namespace Etherna.Sdk.Tools.Video.Serialization
 
             // Get details manifest.
             Manifest3DetailsDto? detailsManifestDto;
-            var detailsManifestStream = await resourceReader.GetFileStreamAsync($"{manifestReference}/details").ConfigureAwait(false);
+            var detailsManifestStream = await resourceReader.GetFileStreamAsync(
+                $"{manifestReference}/details",
+                cancellationToken).ConfigureAwait(false);
             await using (detailsManifestStream.ConfigureAwait(false))
             {
                 detailsManifestDto = await JsonSerializer.DeserializeAsync(
                     detailsManifestStream,
-                    PublishedManifestJsonSerializerContext.Default.Manifest3DetailsDto).ConfigureAwait(false);
+                    PublishedManifestJsonSerializerContext.Default.Manifest3DetailsDto,
+                    cancellationToken).ConfigureAwait(false);
             }
             if (detailsManifestDto is null)
                 return (null, [new ValidationError(ValidationErrorType.JsonConvert, "Empty json details manifest")]);

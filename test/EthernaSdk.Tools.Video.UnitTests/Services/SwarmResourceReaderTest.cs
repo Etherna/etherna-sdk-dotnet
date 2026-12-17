@@ -55,9 +55,11 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Action.
             var previewContent = await ReadToStringHelper(
-                await resourceReader.GetFileStreamAsync(rootReference));
+                await resourceReader.GetFileStreamAsync(rootReference, TestContext.Current.CancellationToken));
             var detailsContent = await ReadToStringHelper(
-                await resourceReader.GetFileStreamAsync(new SwarmAddress(rootReference, "details")));
+                await resourceReader.GetFileStreamAsync(
+                    new SwarmAddress(rootReference, "details"),
+                    TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Equal("preview content", previewContent);

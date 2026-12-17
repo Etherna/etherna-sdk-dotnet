@@ -52,7 +52,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             var uuri = new BasicUUri(await CreateLocalFileHelper("segment0.ts", 100), UUriKind.LocalAbsolute);
 
             // Action.
-            var file = await uFileProvider.BuildFileAsync(uuri);
+            var file = await uFileProvider.BuildFileAsync(uuri, TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(100, file.ByteSize);
@@ -68,7 +68,11 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             var uuri = new BasicUUri(await CreateLocalFileHelper("segment0.ts", 100), UUriKind.LocalAbsolute);
 
             // Action.
-            var file = await uFileProvider.BuildFileAsync(uuri, null, new MemoryChunkStore());
+            var file = await uFileProvider.BuildFileAsync(
+                uuri,
+                null,
+                new MemoryChunkStore(),
+                TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Null(file.SwarmReference);
@@ -84,7 +88,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             var uuri = new BasicUUri(await CreateLocalFileHelper("segment0.ts", 100), UUriKind.LocalAbsolute);
 
             // Action.
-            var file = await uFileProvider.BuildFileAsync(uuri, swarmAddress, chunkStore);
+            var file = await uFileProvider.BuildFileAsync(uuri, swarmAddress, chunkStore, TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(100, file.ByteSize);
@@ -99,7 +103,9 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             var uuri = new BasicUUri(Path.Combine(directory, "missing.ts"), UUriKind.LocalAbsolute);
 
             // Assert.
-            await Assert.ThrowsAnyAsync<IOException>(() => uFileProvider.BuildFileAsync(uuri));
+            await Assert.ThrowsAnyAsync<IOException>(() => uFileProvider.BuildFileAsync(
+                uuri,
+                TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -109,7 +115,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             var filePath = await CreateLocalFileHelper("segment0.ts", 100);
 
             // Action.
-            var file = await uFileProvider.BuildLocalFileAsync(filePath);
+            var file = await uFileProvider.BuildLocalFileAsync(filePath, TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(100, file.ByteSize);
@@ -127,7 +133,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
                 await CreateLocalFileHelper("segment0.ts", 100));
 
             // Action.
-            var file = await uFileProvider.BuildLocalFileAsync(relativePath);
+            var file = await uFileProvider.BuildLocalFileAsync(relativePath, TestContext.Current.CancellationToken);
 
             // Assert.
             //where no relative path leads to the file (another drive) the path stays absolute
@@ -144,7 +150,9 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             var swarmUFileProvider = BuildSwarmUFileProviderHelper(chunkStore, 100);
 
             // Action.
-            var file = await swarmUFileProvider.BuildSwarmFileAsync(swarmAddress);
+            var file = await swarmUFileProvider.BuildSwarmFileAsync(
+                swarmAddress,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(100, file.ByteSize);
@@ -162,7 +170,10 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             var swarmUFileProvider = BuildSwarmUFileProviderHelper(chunkStore, 100);
 
             // Action.
-            var file = await swarmUFileProvider.BuildSwarmFileAsync(swarmAddress, chunkStore);
+            var file = await swarmUFileProvider.BuildSwarmFileAsync(
+                swarmAddress,
+                chunkStore,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(SwarmFileReference, file.SwarmReference);

@@ -76,7 +76,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (manifest, publishedManifest) = await PublishVideoHelper(isHls);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             //every file is found again with its reference, at the same path: publishing the video again changes
@@ -91,7 +94,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (manifest, publishedManifest) = await PublishFmp4VideoHelper(false);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             var encoding = Assert.IsType<HlsVideoEncoding>(video.VideoEncoding);
@@ -124,7 +130,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (manifest, publishedManifest) = await PublishVideoHelper(isHls: true);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             var encoding = Assert.IsType<HlsVideoEncoding>(video.VideoEncoding);
@@ -154,7 +163,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (manifest, publishedManifest) = await PublishFmp4VideoHelper(true, asManifest2: true);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             //a 2.x manifest lists the playlists of the streams and of the audio rendition after the master one, which
@@ -173,7 +185,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (manifest, publishedManifest) = await PublishVideoHelper(isHls: false);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             var encoding = Assert.IsType<Mp4VideoEncoding>(video.VideoEncoding);
@@ -195,7 +210,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (manifest, publishedManifest) = await PublishVideoHelper(isHls: false, [(240, 500)]);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(manifest.AspectRatio, video.AspectRatio);
@@ -209,7 +227,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (manifest, publishedManifest) = await PublishFmp4VideoHelper(true);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             //the audio rendition is read again from the master playlist, with its files and the references they were
@@ -237,7 +258,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (_, publishedManifest) = await PublishVideoHelper(isHls: true, isNsfw: isNsfw);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(isNsfw, video.IsNsfw);
@@ -250,7 +274,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (manifest, publishedManifest) = await PublishVideoHelper(isHls: true);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             var subtitle = Assert.Single(video.SubtitleFiles);
@@ -268,7 +295,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (_, publishedManifest) = await PublishVideoHelper(isHls: true);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal("Description", video.Description);
@@ -283,7 +313,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             var (manifest, publishedManifest) = await PublishVideoHelper(isHls: true);
 
             // Action.
-            var video = await videoMappingService.BuildVideoAsync(publishedManifest, chunkStore);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             //no image is decoded: the blurhash is the one of the manifest, and the heights come from its aspect ratio
@@ -308,7 +341,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Assert.
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => videoMappingService.BuildVideoAsync(publishedManifest, chunkStore));
+                () => videoMappingService.BuildVideoAsync(publishedManifest, chunkStore, TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -323,7 +356,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Assert.
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => videoMappingService.BuildVideoAsync(publishedManifest, chunkStore));
+                () => videoMappingService.BuildVideoAsync(publishedManifest, chunkStore, TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -338,7 +371,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Assert.
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => videoMappingService.BuildVideoAsync(publishedManifest, chunkStore));
+                () => videoMappingService.BuildVideoAsync(publishedManifest, chunkStore, TestContext.Current.CancellationToken));
         }
 
         [Theory]
@@ -356,7 +389,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Assert.
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => videoMappingService.BuildVideoAsync(publishedManifest, chunkStore));
+                () => videoMappingService.BuildVideoAsync(publishedManifest, chunkStore, TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -632,7 +665,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 uFileProvider.BuildNewUFile(new BasicUUri(await CreateFileHelper("en.vtt", 20), UUriKind.LocalAbsolute)),
                 "English",
                 "en",
-                BuildReferenceHelper(30));
+                BuildReferenceHelper(30),
+                cancellationToken: TestContext.Current.CancellationToken);
             var video = await BuildVideoHelper(await BuildHlsVideoEncodingHelper(), subtitles: [subtitle]);
 
             // Action.
@@ -708,7 +742,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 uFileProvider.BuildNewUFile(new BasicUUri(await CreateFileHelper("en.vtt", 20), UUriKind.LocalAbsolute)),
                 "English",
                 "en",
-                fileWithoutReference == "en.vtt" ? (SwarmReference?)null : BuildReferenceHelper(30));
+                fileWithoutReference == "en.vtt" ? (SwarmReference?)null : BuildReferenceHelper(30),
+                cancellationToken: TestContext.Current.CancellationToken);
             var video = await BuildVideoHelper(
                 await BuildHlsVideoEncodingHelper(fileWithoutReference: fileWithoutReference),
                 [await BuildThumbnailFileHelper("thumb.jpg", 480, 270, fileWithoutReference == "thumb.jpg" ? null : 20)],

@@ -43,7 +43,13 @@ namespace Etherna.Sdk.Tools.Video.Models
             var uFile = await BuildImageFileHelper("thumbnail.jpg");
 
             // Action.
-            var thumbnail = await ThumbnailFile.BuildNewAsync(uFile, Blurhash, 180, ImageType.Jpeg, 320);
+            var thumbnail = await ThumbnailFile.BuildNewAsync(
+                uFile,
+                Blurhash,
+                180,
+                ImageType.Jpeg,
+                320,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(320f / 180, thumbnail.AspectRatio);
@@ -62,7 +68,14 @@ namespace Etherna.Sdk.Tools.Video.Models
             var swarmReference = SwarmReference.FromString(new string('7', 64));
 
             // Action.
-            var thumbnail = await ThumbnailFile.BuildNewAsync(uFile, Blurhash, 180, ImageType.Jpeg, 320, swarmReference);
+            var thumbnail = await ThumbnailFile.BuildNewAsync(
+                uFile,
+                Blurhash,
+                180,
+                ImageType.Jpeg,
+                320,
+                swarmReference,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(swarmReference, thumbnail.SwarmReference);
@@ -75,7 +88,13 @@ namespace Etherna.Sdk.Tools.Video.Models
             var uFile = await BuildImageFileHelper("thumbnail.jpg", [1, 2, 3, 4, 5]);
 
             // Action.
-            var thumbnail = await ThumbnailFile.BuildNewAsync(uFile, Blurhash, 180, ImageType.Jpeg, 320);
+            var thumbnail = await ThumbnailFile.BuildNewAsync(
+                uFile,
+                Blurhash,
+                180,
+                ImageType.Jpeg,
+                320,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(5, thumbnail.ByteSize);
@@ -92,7 +111,13 @@ namespace Etherna.Sdk.Tools.Video.Models
 
             // Assert.
             await Assert.ThrowsAnyAsync<IOException>(
-                () => ThumbnailFile.BuildNewAsync(uFile, Blurhash, 180, ImageType.Jpeg, 320));
+                () => ThumbnailFile.BuildNewAsync(
+                    uFile,
+                    Blurhash,
+                    180,
+                    ImageType.Jpeg,
+                    320,
+                    cancellationToken: TestContext.Current.CancellationToken));
         }
 
         [Theory]
@@ -107,7 +132,13 @@ namespace Etherna.Sdk.Tools.Video.Models
 
             // Assert.
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-                () => ThumbnailFile.BuildNewAsync(uFile, Blurhash, height, ImageType.Jpeg, width));
+                () => ThumbnailFile.BuildNewAsync(
+                    uFile,
+                    Blurhash,
+                    height,
+                    ImageType.Jpeg,
+                    width,
+                    cancellationToken: TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -118,7 +149,13 @@ namespace Etherna.Sdk.Tools.Video.Models
 
             // Assert.
             await Assert.ThrowsAsync<ArgumentNullException>(
-                () => ThumbnailFile.BuildNewAsync(uFile, null!, 180, ImageType.Jpeg, 320));
+                () => ThumbnailFile.BuildNewAsync(
+                    uFile,
+                    null!,
+                    180,
+                    ImageType.Jpeg,
+                    320,
+                    cancellationToken: TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -126,7 +163,13 @@ namespace Etherna.Sdk.Tools.Video.Models
         {
             // Assert.
             await Assert.ThrowsAsync<ArgumentNullException>(
-                () => ThumbnailFile.BuildNewAsync(null!, Blurhash, 180, ImageType.Jpeg, 320));
+                () => ThumbnailFile.BuildNewAsync(
+                    null!,
+                    Blurhash,
+                    180,
+                    ImageType.Jpeg,
+                    320,
+                    cancellationToken: TestContext.Current.CancellationToken));
         }
 
         // Helpers.
