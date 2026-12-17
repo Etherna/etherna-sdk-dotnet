@@ -984,7 +984,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 false,
                 0,
                 null);
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(strValue));
+            await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(strValue));
             return await fileHasherPipeline.HashDataAsync(stream).ConfigureAwait(false);
         }
     }

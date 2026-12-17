@@ -858,7 +858,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     ManifestPathResolver.IdentityResolver,
                     chunkStore,
                     RedundancyLevel.None);
-                using var content = new MemoryStream();
+                await using var content = new MemoryStream();
                 await stream.CopyToAsync(content);
                 return content.ToArray();
             }

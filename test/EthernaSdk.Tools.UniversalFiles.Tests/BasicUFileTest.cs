@@ -398,7 +398,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             // Action.
             var (stream, encoding) = await uFile.ReadToStreamAsync(cancellationToken: TestContext.Current.CancellationToken);
             await using var _ = stream;
-            using var memoryStream = new MemoryStream();
+            await using var memoryStream = new MemoryStream();
             await stream.CopyToAsync(memoryStream, TestContext.Current.CancellationToken);
 
             // Assert.

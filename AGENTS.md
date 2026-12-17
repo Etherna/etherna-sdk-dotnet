@@ -143,6 +143,7 @@ Use principal-style section comments (singular `// Constructor.` when there is o
   public async Task<PrivateUserInfo> GetPrivateUserInfoAsync(CancellationToken cancellationToken = default) =>
       new(await generatedClient.IdentityAsync(cancellationToken).ConfigureAwait(false));
   ```
+- **`await using` wherever the type allows it**: a value whose type implements `IAsyncDisposable` (a `Stream`, the `ServiceProvider`) is disposed with `await using`, never with `using`, and a test disposing one is an `async Task` for it. The container refuses to dispose synchronously a service that only implements `IAsyncDisposable`, and a stream flushes without blocking the thread. In the library the disposal is configured as every await, `await using (stream.ConfigureAwait(false)) { ... }`, and a stream wrapping another one disposes it in its own `DisposeAsync` too (`HttpResponseStream`). `using` stays for the types that are only `IDisposable` (`CancellationTokenSource`, `HttpClient`, `HttpRequestMessage`, `HttpResponseMessage`, `JsonDocument`, `StreamReader`, the hasher pipelines of SwarmSdk), and in the NSwag clients under `GenClients/`, as the generator writes them
 - Return `Task` or `Task<T>`, never `async void`
 
 ## Null Handling

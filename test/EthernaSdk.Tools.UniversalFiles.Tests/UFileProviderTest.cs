@@ -157,7 +157,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             var fileName = Path.GetRandomFileName();
             var localFilePath = hasOutputUri ? Path.Combine(Path.GetTempPath(), fileName) : null;
             using var cancellationTokenSource = new CancellationTokenSource();
-            using var content = new CanceledCopyStream(() =>
+            await using var content = new CanceledCopyStream(() =>
             {
                 //without an output uri, the copy is in a new temporary directory, under the name of the file
                 localFilePath ??= Directory.EnumerateDirectories(Path.GetTempPath())

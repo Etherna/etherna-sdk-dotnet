@@ -77,48 +77,53 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 throw new InvalidOperationException("If provided, output uuri must be local and absolute");
 
             // The file is opened before anything is written, so that a failed read leaves nothing behind.
-            using var inputFileStream = (await inputUFile.ReadToStreamAsync(
+            var inputFileStream = (await inputUFile.ReadToStreamAsync(
                 allowedUriKinds,
                 baseDirectory,
                 cancellationToken).ConfigureAwait(false)).Stream;
-
-            DirectoryInfo? tmpDirectory = null;
-            if (outputUUri is null)
+            await using (inputFileStream.ConfigureAwait(false))
             {
-                // The copy is named after the file, in a directory of its own. The name comes from whoever published
-                // the file, as the metadata of a Swarm file: the characters this system refuses in a file name are
-                // replaced, and a name that would be the directory itself gives a temporary file instead.
-                var fileName = await inputUFile.TryGetFileNameAsync(
-                    allowedUriKinds,
-                    baseDirectory,
-                    cancellationToken).ConfigureAwait(false);
-                if (fileName is not null)
-                    fileName = string.Join('_', fileName.Split(Path.GetInvalidFileNameChars()));
-                if (fileName is null or "" or "." or "..")
-                    outputUUri = new BasicUUri(Path.GetTempFileName(), UUriKind.LocalAbsolute);
-                else
+                DirectoryInfo? tmpDirectory = null;
+                if (outputUUri is null)
                 {
-                    tmpDirectory = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString()));
-                    outputUUri = new BasicUUri(Path.Join(tmpDirectory.FullName, fileName), UUriKind.LocalAbsolute);
+                    // The copy is named after the file, in a directory of its own. The name comes from whoever
+                    // published the file, as the metadata of a Swarm file: the characters this system refuses in a
+                    // file name are replaced, and a name that would be the directory itself gives a temporary file
+                    // instead.
+                    var fileName = await inputUFile.TryGetFileNameAsync(
+                        allowedUriKinds,
+                        baseDirectory,
+                        cancellationToken).ConfigureAwait(false);
+                    if (fileName is not null)
+                        fileName = string.Join('_', fileName.Split(Path.GetInvalidFileNameChars()));
+                    if (fileName is null or "" or "." or "..")
+                        outputUUri = new BasicUUri(Path.GetTempFileName(), UUriKind.LocalAbsolute);
+                    else
+                    {
+                        tmpDirectory = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString()));
+                        outputUUri = new BasicUUri(Path.Join(tmpDirectory.FullName, fileName), UUriKind.LocalAbsolute);
+                    }
                 }
-            }
 
-            // A copy that fails, or is canceled, leaves nothing behind: neither the partial file, nor the temporary
-            // directory made for it.
-            var outputFilePath = outputUUri.ToAbsoluteUri().OriginalUri;
-            using var outputFileStream = new FileStream(outputFilePath, FileMode.Create);
-            try
-            {
-                await inputFileStream.CopyToAsync(outputFileStream, cancellationToken).ConfigureAwait(false);
+                // A copy that fails, or is canceled, leaves nothing behind: neither the partial file, nor the
+                // temporary directory made for it.
+                var outputFilePath = outputUUri.ToAbsoluteUri().OriginalUri;
+                var outputFileStream = new FileStream(outputFilePath, FileMode.Create);
+                try
+                {
+                    await using (outputFileStream.ConfigureAwait(false))
+                    {
+                        await inputFileStream.CopyToAsync(outputFileStream, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+                catch
+                {
+                    File.Delete(outputFilePath);
+                    tmpDirectory?.Delete();
+                    throw;
+                }
+                Logger.UFileCopiedToLocalFile(inputUFile.FileUri.OriginalUri, outputFilePath);
             }
-            catch
-            {
-                await outputFileStream.DisposeAsync().ConfigureAwait(false);
-                File.Delete(outputFilePath);
-                tmpDirectory?.Delete();
-                throw;
-            }
-            Logger.UFileCopiedToLocalFile(inputUFile.FileUri.OriginalUri, outputFilePath);
 
             return BuildNewUFile(outputUUri);
         }

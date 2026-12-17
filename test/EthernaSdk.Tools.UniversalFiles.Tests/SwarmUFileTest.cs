@@ -108,7 +108,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         {
             // Setup.
             using var cancellationTokenSource = new CancellationTokenSource();
-            using var content = new CanceledContentStream(cancellationTokenSource);
+            await using var content = new CanceledContentStream(cancellationTokenSource);
             var swarmClientMock = new Mock<ISwarmClient>();
             swarmClientMock.Setup(c => c.GetFileAsync(
                     It.IsAny<SwarmAddress>(),

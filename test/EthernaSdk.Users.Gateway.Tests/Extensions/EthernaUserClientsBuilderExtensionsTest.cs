@@ -79,7 +79,7 @@ namespace Etherna.Sdk.Users.Gateway.Extensions
 
         // Tests.
         [Fact]
-        public void AddEthernaGatewayClient_BuildsSwarmClientOverSharedHttpClientWithDefaultTimeout()
+        public async Task AddEthernaGatewayClient_BuildsSwarmClientOverSharedHttpClientWithDefaultTimeout()
         {
             // Setup.
             var services = new ServiceCollection();
@@ -88,7 +88,7 @@ namespace Etherna.Sdk.Users.Gateway.Extensions
                     clientSecret: null,
                     returnUrlPort: 3000)
                 .AddEthernaGatewayClient();
-            using var serviceProvider = services.BuildServiceProvider();
+            await using var serviceProvider = services.BuildServiceProvider();
 
             // Action.
             var swarmClient = serviceProvider.GetRequiredService<ISwarmClient>();

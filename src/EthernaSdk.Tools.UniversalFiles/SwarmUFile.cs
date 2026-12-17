@@ -93,9 +93,12 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             // Copy stream to memory stream. The content stream is released also when the copy fails, or is canceled.
             await using (contentStream.ConfigureAwait(false))
             {
-                using var memoryStream = new MemoryStream();
-                await contentStream.CopyToAsync(memoryStream, cancellationToken).ConfigureAwait(false);
-                return (memoryStream.ToArray(), encoding);
+                var memoryStream = new MemoryStream();
+                await using (memoryStream.ConfigureAwait(false))
+                {
+                    await contentStream.CopyToAsync(memoryStream, cancellationToken).ConfigureAwait(false);
+                    return (memoryStream.ToArray(), encoding);
+                }
             }
         }
 
