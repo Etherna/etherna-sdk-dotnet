@@ -119,6 +119,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                                 DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00"),
                                 "my description",
                                 TimeSpan.FromSeconds(587),
+                                false,
                                 "I'm a title",
                                 "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
                                 """{"v":"1","cliName":"EthernaImporter","cliV":"0.3.9.0","srcName":"youtube","srcVId":"5a7ace3d1c209f7f1982fa4ed0113d8fb35bdbf2698761cb4f8da276bbef3993"}""",
@@ -235,6 +236,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                                 DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00"),
                                 "my description",
                                 TimeSpan.FromSeconds(587),
+                                false,
                                 "I'm a title",
                                 "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
                                 """{"v":"1","cliName":"EthernaImporter","cliV":"0.3.9.0","srcName":"youtube","srcVId":"5a7ace3d1c209f7f1982fa4ed0113d8fb35bdbf2698761cb4f8da276bbef3993"}""",
@@ -363,6 +365,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                                 DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00"),
                                 "my description",
                                 TimeSpan.FromSeconds(587),
+                                false,
                                 "I'm a title",
                                 "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
                                 """{"v":"1","cliName":"EthernaImporter","cliV":"0.3.9.0","srcName":"youtube","srcVId":"5a7ace3d1c209f7f1982fa4ed0113d8fb35bdbf2698761cb4f8da276bbef3993"}""",
@@ -434,6 +437,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                                 DateTimeOffset.Parse("8/13/2022 1:35:33.617 PM +00:00"),
                                 "test!!!",
                                 TimeSpan.FromSeconds(19),
+                                false,
                                 "title 3",
                                 "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
                                 personalData: null,
@@ -487,6 +491,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                                 DateTimeOffset.Parse("2/17/2022 9:46:39.100 AM +00:00"),
                                 "desc",
                                 TimeSpan.FromSeconds(18),
+                                false,
                                 "Test 1",
                                 "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
                                 personalData: null,
@@ -644,6 +649,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     createdAt: new DateTimeOffset(2026, 01, 01, 0, 0, 0, TimeSpan.Zero),
                     description: "My description",
                     duration: TimeSpan.FromSeconds(42),
+                    isNsfw: false,
                     title: "I'm a title",
                     ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
                     personalData: null,
@@ -692,6 +698,36 @@ namespace Etherna.Sdk.Tools.Video.Services
                 $"{test.ExpectedManifest.ValidationErrors.Count} validation errors",
                 logEvent.Message,
                 StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("3.0", ""","nsfw":true""", true)]
+        [InlineData("3.0", ""","nsfw":false""", false)]
+        [InlineData("3.0", "", false)]
+        [InlineData("2.1", ""","nsfw":true""", false)]
+        public async Task ParseManifestReadsTheNsfwMarkerAsync(
+            string version,
+            string nsfwJson,
+            bool expectedIsNsfw)
+        {
+            // Setup.
+            var chunkStore = new MemoryChunkStore();
+            var manifest = BuildNewManifestHelper(chunkStore);
+            AddRootFileToManifestHelper(manifest, "preview", await UploadStringFileHelper(
+                $$"""{"v":"{{version}}","title":"I'm a title","createdAt":1724285934,"ownerAddress":"0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246","duration":587{{nsfwJson}}}""", chunkStore));
+            AddFileToManifestHelper(manifest, "details", await UploadStringFileHelper(
+                """{"description":"my description","aspectRatio":1.7777778,"sources":[{"type":"mp4","quality":"720p","path":"sources/mp4/720p.mp4","size":1234}]}""", chunkStore));
+            var rootHash = (await manifest.GetReferenceAsync(new Hasher(), TestContext.Current.CancellationToken)).Hash;
+            VideoManifestService videoManifestService = new(new ChunkService());
+
+            // Action.
+            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(rootHash, chunkStore);
+
+            // Assert.
+            //the marker is a field of 3.0, and a missing one is false: a manifest of an earlier version is not marked,
+            //whatever it carries
+            Assert.Empty(publishedManifest.ValidationErrors);
+            Assert.Equal(expectedIsNsfw, publishedManifest.Manifest!.IsNsfw);
         }
 
         [Fact]
@@ -829,6 +865,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
                 description: "My description",
                 duration: TimeSpan.FromSeconds(42),
+                isNsfw: false,
                 title: "I'm a title",
                 ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
                 personalData: "my personal data",

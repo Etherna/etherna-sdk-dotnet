@@ -42,7 +42,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             var videoEncoding = await BuildMp4VideoEncodingHelper([(360, 640), (720, 1280), (480, 852)]);
 
             // Action.
-            var video = new Video("Title", "Description", [], [thumbnail], videoEncoding);
+            var video = new Video("Title", "Description", false, [], [thumbnail], videoEncoding);
 
             // Assert.
             Assert.Equal(1280f / 720, video.AspectRatio);
@@ -60,7 +60,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             var videoEncoding = await BuildMp4VideoEncodingHelper([(720, 1280)]);
 
             // Action.
-            var video = new Video("Title", "Description", [subtitle], [thumbnail], videoEncoding);
+            var video = new Video("Title", "Description", false, [subtitle], [thumbnail], videoEncoding);
 
             // Assert.
             Assert.Equal("Description", video.Description);
@@ -77,8 +77,8 @@ namespace Etherna.Sdk.Tools.Video.Models
             var videoEncoding = await BuildMp4VideoEncodingHelper([(720, 1280)]);
 
             // Assert.
-            Assert.Throws<ArgumentException>(() => new Video("Title", "Description", [], [], videoEncoding));
-            Assert.Throws<ArgumentNullException>(() => new Video("Title", "Description", [], null!, videoEncoding));
+            Assert.Throws<ArgumentException>(() => new Video("Title", "Description", false, [], [], videoEncoding));
+            Assert.Throws<ArgumentNullException>(() => new Video("Title", "Description", false, [], null!, videoEncoding));
         }
 
         [Fact]
@@ -88,7 +88,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             var thumbnail = await BuildThumbnailFileHelper("thumb.jpg", 320, 180);
 
             // Assert.
-            Assert.Throws<ArgumentNullException>(() => new Video("Title", "Description", [], [thumbnail], null!));
+            Assert.Throws<ArgumentNullException>(() => new Video("Title", "Description", false, [], [thumbnail], null!));
         }
 
         [Fact]
@@ -99,7 +99,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             var videoEncoding = await BuildMp4VideoEncodingHelper([(720, 1280)], TimeSpan.FromSeconds(42));
 
             // Action.
-            var video = new Video("Title", "Description", [], [thumbnail], videoEncoding);
+            var video = new Video("Title", "Description", false, [], [thumbnail], videoEncoding);
 
             // Assert.
             Assert.Equal(TimeSpan.FromSeconds(42), video.Duration);
@@ -115,7 +115,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             var videoEncoding = await BuildMp4VideoEncodingHelper([(720, 1280)]);
 
             // Action.
-            var video = new Video("Title", "Description", [], [smallThumbnail, wideThumbnail], videoEncoding);
+            var video = new Video("Title", "Description", false, [], [smallThumbnail, wideThumbnail], videoEncoding);
 
             // Assert.
             Assert.Equal(1280f / 960, video.ThumbnailAspectRatio);
@@ -130,7 +130,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             var videoEncoding = await BuildMp4VideoEncodingHelper([(720, 1280)]);
 
             // Action.
-            var video = new Video("Title", "Description", [], [firstThumbnail, secondThumbnail], videoEncoding);
+            var video = new Video("Title", "Description", false, [], [firstThumbnail, secondThumbnail], videoEncoding);
 
             // Assert.
             Assert.Equal("LEHV6nWB2yk8pyo0adR*.7kCMdnj", video.ThumbnailBlurhash);

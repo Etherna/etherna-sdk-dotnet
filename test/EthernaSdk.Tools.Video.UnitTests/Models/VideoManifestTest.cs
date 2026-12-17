@@ -45,6 +45,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                             createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
                             description: "My description",
                             duration: TimeSpan.FromSeconds(42),
+                            isNsfw: true,
                             title: "I'm a title",
                             ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
                             personalData: "my personal data",
@@ -91,7 +92,8 @@ namespace Etherna.Sdk.Tools.Video.Models
                                     SwarmReference.PlainZero)
                             ],
                             updatedAt: new DateTimeOffset(2024, 07, 12, 12, 01, 08, TimeSpan.Zero)),
-                        """{"v":"3.0","title":"I\u0027m a title","createdAt":1720111542,"updatedAt":1720785668,"ownerAddress":"0x7cd4878E21D9Ce3da6611Ae27A1b73827AF81374","duration":42,"thumbnail":{"aspectRatio":0.123,"blurhash":"UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay","sources":[{"width":720,"type":"png","path":"thumb/720.png"}]}}""",
+                        //the preview of a video marked as not safe for work carries the marker
+                        """{"v":"3.0","title":"I\u0027m a title","createdAt":1720111542,"updatedAt":1720785668,"ownerAddress":"0x7cd4878E21D9Ce3da6611Ae27A1b73827AF81374","duration":42,"thumbnail":{"aspectRatio":0.123,"blurhash":"UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay","sources":[{"width":720,"type":"png","path":"thumb/720.png"}]},"nsfw":true}""",
                         //the Hls source lists its variants, with their codecs when it knows them, and its audio renditions
                         """{"description":"My description","aspectRatio":0.123,"personalData":"my personal data","sources":[{"type":"hls","path":"sources/hls/master.m3u8","size":45678,"variants":[{"path":"sources/hls/720p/playlist.m3u8","quality":"720p","codecs":"av01.0.05M.08,mp4a.40.2","size":30000},{"path":"sources/hls/360p/playlist.m3u8","quality":"360p","size":12000}],"audio":[{"path":"sources/hls/audio/playlist.m3u8","size":3000}]}],"captions":[{"label":"eng","lang":"en-uk","path":"captions/0.ts"}]}"""),
                     new(new VideoManifest(
@@ -99,6 +101,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                             createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
                             description: "My description",
                             duration: TimeSpan.FromSeconds(42),
+                            isNsfw: false,
                             title: "I'm a title",
                             ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
                             personalData: null,
@@ -125,6 +128,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                                         directContentReference: SwarmReference.PlainZero)
                                 ]),
                             captionSources: []),
+                        //the preview of a video not marked leaves the marker out
                         """{"v":"3.0","title":"I\u0027m a title","createdAt":1720111542,"ownerAddress":"0x7cd4878E21D9Ce3da6611Ae27A1b73827AF81374","duration":42,"thumbnail":{"aspectRatio":1.7777778,"blurhash":"UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay","sources":[{"width":720,"type":"png","path":"thumb/720.png"}]}}""",
                         //an Mp4 source has no variants and no audio renditions
                         """{"description":"My description","aspectRatio":1.7777778,"sources":[{"type":"mp4","quality":"720p","path":"sources/mp4/720p.mp4","size":1234}],"captions":[]}""")
@@ -147,6 +151,18 @@ namespace Etherna.Sdk.Tools.Video.Models
             Assert.Equal(manifest.GetHashCode(), other.GetHashCode());
         }
 
+        [Fact]
+        public void ManifestsDifferingOnlyInTheNsfwMarkerAreNotEqual()
+        {
+            // Setup.
+            var manifest = BuildManifest(isNsfw: false);
+            var markedManifest = BuildManifest(isNsfw: true);
+
+            // Assert.
+            //a manifest whose marker alone changed is another manifest, to publish again
+            Assert.NotEqual(manifest, markedManifest);
+        }
+
         [Theory, MemberData(nameof(SerializeManifestTests))]
         public void SerializeManifest(SerializeManifestTestElement test)
         {
@@ -158,11 +174,12 @@ namespace Etherna.Sdk.Tools.Video.Models
         }
 
         // Helpers.
-        private static VideoManifest BuildManifest() =>
+        private static VideoManifest BuildManifest(bool isNsfw = false) =>
             new(aspectRatio: 1.5f,
                 createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
                 description: "My description",
                 duration: TimeSpan.FromSeconds(42),
+                isNsfw: isNsfw,
                 title: "I'm a title",
                 ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
                 personalData: "my personal data",

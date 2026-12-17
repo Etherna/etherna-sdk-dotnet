@@ -191,6 +191,7 @@ namespace Etherna.Sdk.AotCompatibility
                     new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
                     "probe description",
                     TimeSpan.FromSeconds(42),
+                    true,
                     "probe title",
                     Address,
                     personalData.Serialize(),

@@ -140,6 +140,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             return new Models.Video(
                 manifest.Title,
                 manifest.Description,
+                manifest.IsNsfw,
                 subtitleFiles.ToArray(),
                 thumbnailFiles.ToArray(),
                 videoEncoding);
@@ -231,6 +232,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 createdAt,
                 video.Description,
                 video.Duration,
+                video.IsNsfw,
                 video.Title,
                 ownerEthAddress,
                 personalData,

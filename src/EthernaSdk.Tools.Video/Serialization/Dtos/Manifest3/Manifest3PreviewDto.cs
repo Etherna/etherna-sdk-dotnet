@@ -34,7 +34,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
             long? updatedAt,
             EthAddress ownerEthAddress,
             long duration,
-            Manifest3ThumbnailDto? thumbnail)
+            Manifest3ThumbnailDto? thumbnail,
+            bool nsfw)
         {
             Title = title;
             CreatedAt = createdAt;
@@ -42,6 +43,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
             OwnerAddress = ownerEthAddress;
             Duration = duration;
             Thumbnail = thumbnail;
+            Nsfw = nsfw;
         }
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
         public Manifest3PreviewDto() { }
@@ -55,6 +57,13 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
         public EthAddress OwnerAddress { get; set; }
         public long Duration { get; set; }
         public Manifest3ThumbnailDto? Thumbnail { get; set; }
+
+        /// <summary>
+        /// Whether the author marked the video as not safe for work. It is written only when true: a manifest
+        /// without it is not marked
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Nsfw { get; set; }
 
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? ExtraElements { get; set; }
