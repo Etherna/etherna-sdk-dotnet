@@ -841,8 +841,11 @@ namespace Etherna.Sdk.Tools.Video.Services
             var hlsService = new HlsService(swarmUFileProvider);
             var masterAddress = new SwarmAddress(rootReference, "videos/master.m3u8");
             var masterFile = await FileBase.BuildFromUFileAsync(
-                swarmUFileProvider.BuildNewUFile(new SwarmUUri(masterAddress)));
-            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile);
+                swarmUFileProvider.BuildNewUFile(new SwarmUUri(masterAddress)),
+                TestContext.Current.CancellationToken);
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(
+                masterFile,
+                TestContext.Current.CancellationToken);
             Assert.NotNull(masterPlaylist);
 
             // Action.
@@ -854,7 +857,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                     masterFile,
                     masterAddress,
                     masterPlaylist,
-                    chunkStore));
+                    chunkStore,
+                    TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Contains(expectedMessagePart, exception.Message, StringComparison.Ordinal);
@@ -923,8 +927,11 @@ namespace Etherna.Sdk.Tools.Video.Services
             var hlsService = new HlsService(swarmUFileProvider);
             var masterAddress = new SwarmAddress(rootReference, "videos/master.m3u8");
             var masterFile = await FileBase.BuildFromUFileAsync(
-                swarmUFileProvider.BuildNewUFile(new SwarmUUri(masterAddress)));
-            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile);
+                swarmUFileProvider.BuildNewUFile(new SwarmUUri(masterAddress)),
+                TestContext.Current.CancellationToken);
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(
+                masterFile,
+                TestContext.Current.CancellationToken);
             Assert.NotNull(masterPlaylist);
 
             // Action.
@@ -933,7 +940,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 masterFile,
                 masterAddress,
                 masterPlaylist,
-                chunkStore);
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             //every file is the one of this manifest, with its reference and its size
@@ -980,8 +988,11 @@ namespace Etherna.Sdk.Tools.Video.Services
             }));
             var hlsService = new HlsService(onlineUFileProvider);
             var masterFile = await FileBase.BuildFromUFileAsync(
-                onlineUFileProvider.BuildNewUFile(new BasicUUri("https://example.com/videos/master.m3u8")));
-            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile);
+                onlineUFileProvider.BuildNewUFile(new BasicUUri("https://example.com/videos/master.m3u8")),
+                TestContext.Current.CancellationToken);
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(
+                masterFile,
+                TestContext.Current.CancellationToken);
             Assert.NotNull(masterPlaylist);
 
             // Action.
@@ -990,7 +1001,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 masterFile,
                 null,
                 masterPlaylist,
-                new MemoryChunkStore());
+                new MemoryChunkStore(),
+                TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal("https://example.com/videos/", encoding.EncodingDirectoryPath);
@@ -1047,8 +1059,11 @@ namespace Etherna.Sdk.Tools.Video.Services
             var hlsService = new HlsService(swarmUFileProvider);
             var masterAddress = new SwarmAddress(rootReference, "videos/master.m3u8");
             var masterFile = await FileBase.BuildFromUFileAsync(
-                swarmUFileProvider.BuildNewUFile(new SwarmUUri(masterAddress)));
-            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile);
+                swarmUFileProvider.BuildNewUFile(new SwarmUUri(masterAddress)),
+                TestContext.Current.CancellationToken);
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(
+                masterFile,
+                TestContext.Current.CancellationToken);
             Assert.NotNull(masterPlaylist);
 
             // Action.
@@ -1057,7 +1072,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 masterFile,
                 masterAddress,
                 masterPlaylist,
-                chunkStore);
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal($"{rootReference}/videos/", encoding.EncodingDirectoryPath);
@@ -1088,7 +1104,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 720,
                 1280,
                 null,
-                new MemoryChunkStore());
+                new MemoryChunkStore(),
+                TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(test.ExpectedFiles, variant.MediaFiles.Select(GetRelativePathHelper));
@@ -1120,7 +1137,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                     720,
                     1280,
                     null,
-                    new MemoryChunkStore()));
+                    new MemoryChunkStore(),
+                    TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Contains(expectedMessagePart, exception.Message, StringComparison.Ordinal);
@@ -1145,7 +1163,30 @@ namespace Etherna.Sdk.Tools.Video.Services
                     720,
                     1280,
                     null,
-                    new MemoryChunkStore()));
+                    new MemoryChunkStore(),
+                    TestContext.Current.CancellationToken));
+        }
+
+        [Fact]
+        public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_StopsWhenCanceled()
+        {
+            // Setup.
+            var hlsService = new HlsService(uFileProvider);
+            var streamPlaylistFile = await BuildPlaylistFileHelper(
+                "playlist.m3u8",
+                "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:9.009,\n0.ts");
+            await WriteFileHelper("0.ts", "segment0");
+
+            // Action and assert.
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                hlsService.ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+                    streamPlaylistFile,
+                    null,
+                    720,
+                    1280,
+                    null,
+                    new MemoryChunkStore(),
+                    new CancellationToken(true)));
         }
 
         [Fact]
@@ -1172,7 +1213,9 @@ namespace Etherna.Sdk.Tools.Video.Services
                 """);
 
             // Action.
-            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(playlistFile);
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(
+                playlistFile,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             //the codecs are a quoted string, whose commas separate the codecs and not the attributes
@@ -1220,7 +1263,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Action.
             var exception = await Assert.ThrowsAsync<FormatException>(() =>
-                hlsService.TryParseHlsMasterPlaylistFromFileAsync(playlistFile));
+                hlsService.TryParseHlsMasterPlaylistFromFileAsync(playlistFile, TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Contains(expectedMessagePart, exception.Message, StringComparison.Ordinal);
@@ -1234,7 +1277,9 @@ namespace Etherna.Sdk.Tools.Video.Services
             var playlistFile = await BuildPlaylistFileHelper("playlist.m3u8", MediaPlaylistText);
 
             // Action.
-            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(playlistFile);
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(
+                playlistFile,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Null(masterPlaylist);

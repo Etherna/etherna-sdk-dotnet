@@ -21,6 +21,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.UniversalFiles
@@ -36,7 +37,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
         // Protected methods.
         protected override async Task<(bool Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> ExistsAsync(
-            UUri absoluteUri)
+            UUri absoluteUri,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
             
@@ -47,12 +49,16 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
                 case UUriKind.OnlineAbsolute:
                     // A successful HEAD request finds the resource, with or without its byte size.
-                    var (isHeadSuccessful, _) = await TryGetOnlineHeadAsync(absoluteUri.OriginalUri).ConfigureAwait(false);
+                    var (isHeadSuccessful, _) = await TryGetOnlineHeadAsync(
+                        absoluteUri.OriginalUri,
+                        cancellationToken).ConfigureAwait(false);
                     if (isHeadSuccessful)
                         return (true, null);
 
                     // Otherwise, try to download it.
-                    var onlineContent = await TryGetOnlineAsByteArrayAsync(absoluteUri.OriginalUri).ConfigureAwait(false);
+                    var onlineContent = await TryGetOnlineAsByteArrayAsync(
+                        absoluteUri.OriginalUri,
+                        cancellationToken).ConfigureAwait(false);
                     return (onlineContent != null, onlineContent);
 
                 default: throw new InvalidOperationException(
@@ -61,7 +67,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         }
 
         protected override async Task<(long Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> GetByteSizeAsync(
-            UUri absoluteUri)
+            UUri absoluteUri,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
             
@@ -72,13 +79,17 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
                 case UUriKind.OnlineAbsolute:
                     // Try to get resource byte size with a HEAD request.
-                    var (_, byteSize) = await TryGetOnlineHeadAsync(absoluteUri.OriginalUri).ConfigureAwait(false);
+                    var (_, byteSize) = await TryGetOnlineHeadAsync(
+                        absoluteUri.OriginalUri,
+                        cancellationToken).ConfigureAwait(false);
                     if (byteSize.HasValue)
                         return (byteSize.Value, null);
 
                     // Otherwise, try to download it.
-                    var onlineContent = await TryGetOnlineAsByteArrayAsync(absoluteUri.OriginalUri).ConfigureAwait(false) ??
-                                        throw new IOException($"Can't retrieve online resource at {absoluteUri.OriginalUri.RemoveUriSecrets()}");
+                    var onlineContent = await TryGetOnlineAsByteArrayAsync(
+                            absoluteUri.OriginalUri,
+                            cancellationToken).ConfigureAwait(false) ??
+                        throw new IOException($"Can't retrieve online resource at {absoluteUri.OriginalUri.RemoveUriSecrets()}");
                     return (onlineContent.ByteArray.LongLength, onlineContent);
 
                 default: throw new InvalidOperationException(
@@ -87,17 +98,18 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         }
 
         protected override async Task<(byte[] ByteArray, Encoding? Encoding)> ReadToByteArrayAsync(
-            UUri absoluteUri)
+            UUri absoluteUri,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
             
             switch (absoluteUri.UriKind)
             {
                 case UUriKind.LocalAbsolute:
-                    return (await File.ReadAllBytesAsync(absoluteUri.OriginalUri).ConfigureAwait(false), null);
+                    return (await File.ReadAllBytesAsync(absoluteUri.OriginalUri, cancellationToken).ConfigureAwait(false), null);
 
                 case UUriKind.OnlineAbsolute:
-                    return await TryGetOnlineAsByteArrayAsync(absoluteUri.OriginalUri).ConfigureAwait(false) ??
+                    return await TryGetOnlineAsByteArrayAsync(absoluteUri.OriginalUri, cancellationToken).ConfigureAwait(false) ??
                            throw new IOException($"Can't retrieve online resource at {absoluteUri.OriginalUri.RemoveUriSecrets()}");
 
                 default: throw new InvalidOperationException(
@@ -106,7 +118,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         }
 
         protected override async Task<(Stream Stream, Encoding? Encoding)> ReadToStreamAsync(
-            UUri absoluteUri)
+            UUri absoluteUri,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
             
@@ -116,7 +129,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                     return (File.OpenRead(absoluteUri.OriginalUri), null);
                 
                 case UUriKind.OnlineAbsolute:
-                    return await TryGetOnlineAsStreamAsync(absoluteUri.OriginalUri).ConfigureAwait(false) ??
+                    return await TryGetOnlineAsStreamAsync(absoluteUri.OriginalUri, cancellationToken).ConfigureAwait(false) ??
                            throw new IOException($"Can't retrieve online resource at {absoluteUri.OriginalUri.RemoveUriSecrets()}");
                 
                 default: throw new InvalidOperationException(
@@ -124,7 +137,9 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             }
         }
 
-        protected override Task<string?> TryGetFileNameAsync(UUri absoluteUri)
+        protected override Task<string?> TryGetFileNameAsync(
+            UUri absoluteUri,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
 
@@ -165,31 +180,35 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         }
 
         private async Task<(byte[] ByteArray, Encoding? Encoding)?> TryGetOnlineAsByteArrayAsync(
-            string onlineAbsoluteUri)
+            string onlineAbsoluteUri,
+            CancellationToken cancellationToken)
         {
             // The whole content is read with the response, so a download failed midway is a failed request.
             using var response = await TryGetOnlineResponseAsync(
                 onlineAbsoluteUri,
-                HttpCompletionOption.ResponseContentRead).ConfigureAwait(false);
+                HttpCompletionOption.ResponseContentRead,
+                cancellationToken).ConfigureAwait(false);
             if (response is null)
                 return null;
 
-            return (await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false),
+            return (await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false),
                 TryGetContentEncoding(response));
         }
 
         private async Task<(Stream Stream, Encoding? Encoding)?> TryGetOnlineAsStreamAsync(
-            string onlineAbsoluteUri)
+            string onlineAbsoluteUri,
+            CancellationToken cancellationToken)
         {
             // Only the headers are read with the response: the content is read by the caller, as it arrives,
             // through a stream that disposes the response with itself.
             var response = await TryGetOnlineResponseAsync(
                 onlineAbsoluteUri,
-                HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken).ConfigureAwait(false);
             if (response is null)
                 return null;
 
-            var contentStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             return (new HttpResponseStream(contentStream, response), TryGetContentEncoding(response));
         }
 
@@ -198,13 +217,15 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         /// </summary>
         /// <returns>If the response is successful, and the byte size it declares</returns>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types")]
-        private async Task<(bool IsSuccessful, long? ByteSize)> TryGetOnlineHeadAsync(string onlineAbsoluteUri)
+        private async Task<(bool IsSuccessful, long? ByteSize)> TryGetOnlineHeadAsync(
+            string onlineAbsoluteUri,
+            CancellationToken cancellationToken)
         {
             try
             {
                 using var httpClient = httpClientFactory.CreateClient();
                 using var httpRequestMessage = new HttpRequestMessage(HttpMethod.Head, onlineAbsoluteUri);
-                using var response = await httpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
+                using var response = await httpClient.SendAsync(httpRequestMessage, cancellationToken).ConfigureAwait(false);
 
                 // A refused response declares the length of its error page, not the one of the file.
                 if (response.IsSuccessStatusCode)
@@ -212,8 +233,9 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
                 logger.OnlineFileHeadRequestRefused(onlineAbsoluteUri, response.StatusCode);
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
+                //a request canceled by the caller is not a failed one: the cancellation propagates
                 logger.OnlineFileHeadRequestFailed(onlineAbsoluteUri, e);
             }
 
@@ -228,14 +250,18 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         [SuppressMessage("Usage", "CA2234:Pass system uri objects instead of strings")]
         private async Task<HttpResponseMessage?> TryGetOnlineResponseAsync(
             string onlineAbsoluteUri,
-            HttpCompletionOption completionOption)
+            HttpCompletionOption completionOption,
+            CancellationToken cancellationToken)
         {
             try
             {
                 // Disposing the client doesn't end the reading of a response content: the handler and its
                 // connections belong to the factory.
                 using var httpClient = httpClientFactory.CreateClient();
-                var response = await httpClient.GetAsync(onlineAbsoluteUri, completionOption).ConfigureAwait(false);
+                var response = await httpClient.GetAsync(
+                    onlineAbsoluteUri,
+                    completionOption,
+                    cancellationToken).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                     return response;
 
@@ -243,8 +269,9 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 response.Dispose();
                 return null;
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
+                //a request canceled by the caller is not a failed one: the cancellation propagates
                 logger.OnlineFileRequestFailed(onlineAbsoluteUri, e);
                 return null;
             }

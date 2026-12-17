@@ -15,6 +15,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.UniversalFiles
@@ -42,7 +43,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         public async Task<bool> ExistsAsync(
             bool useCacheIfOnline = false,
             UUriKind allowedUriKinds = UUriKind.All,
-            string? baseDirectory = null)
+            string? baseDirectory = null,
+            CancellationToken cancellationToken = default)
         {
             // Use cache if enabled and available.
             if (useCacheIfOnline && onlineResourceCache != null)
@@ -50,7 +52,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
             // Get result from handler.
             var absoluteUri = FileUri.ToAbsoluteUri(allowedUriKinds, baseDirectory);
-            var (result, resultCache) = await ExistsAsync(absoluteUri).ConfigureAwait(false);
+            var (result, resultCache) = await ExistsAsync(absoluteUri, cancellationToken).ConfigureAwait(false);
             
             // Update cache if required.
             if (absoluteUri.UriKind == UUriKind.OnlineAbsolute &&
@@ -64,7 +66,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         public async Task<long> GetByteSizeAsync(
             bool useCacheIfOnline = false,
             UUriKind allowedUriKinds = UUriKind.All,
-            string? baseDirectory = null)
+            string? baseDirectory = null,
+            CancellationToken cancellationToken = default)
         {
             // Use cache if enabled and available.
             if (useCacheIfOnline && onlineResourceCache != null)
@@ -72,7 +75,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
             // Get result from handler.
             var absoluteUri = FileUri.ToAbsoluteUri(allowedUriKinds, baseDirectory);
-            var (result, resultCache) = await GetByteSizeAsync(absoluteUri).ConfigureAwait(false);
+            var (result, resultCache) = await GetByteSizeAsync(absoluteUri, cancellationToken).ConfigureAwait(false);
             
             // Update cache if required.
             if (absoluteUri.UriKind == UUriKind.OnlineAbsolute &&
@@ -86,7 +89,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         public async Task<(byte[] ByteArray, Encoding? Encoding)> ReadToByteArrayAsync(
             bool useCacheIfOnline = false,
             UUriKind allowedUriKinds = UUriKind.All,
-            string? baseDirectory = null)
+            string? baseDirectory = null,
+            CancellationToken cancellationToken = default)
         {
             // Use cache if enabled and available.
             if (useCacheIfOnline && onlineResourceCache != null)
@@ -94,7 +98,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
             // Get resource.
             var absoluteUri = FileUri.ToAbsoluteUri(allowedUriKinds, baseDirectory);
-            var result = await ReadToByteArrayAsync(absoluteUri).ConfigureAwait(false);
+            var result = await ReadToByteArrayAsync(absoluteUri, cancellationToken).ConfigureAwait(false);
             
             // Update cache if required.
             if (absoluteUri.UriKind == UUriKind.OnlineAbsolute &&
@@ -106,45 +110,57 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
         public Task<(Stream Stream, Encoding? Encoding)> ReadToStreamAsync(
             UUriKind allowedUriKinds = UUriKind.All,
-            string? baseDirectory = null)
+            string? baseDirectory = null,
+            CancellationToken cancellationToken = default)
         {
             // Get resource.
             var absoluteUri = FileUri.ToAbsoluteUri(allowedUriKinds, baseDirectory);
-            return ReadToStreamAsync(absoluteUri);
+            return ReadToStreamAsync(absoluteUri, cancellationToken);
         }
 
         public async Task<string> ReadToStringAsync(
             bool useCacheIfOnline = false,
             UUriKind allowedUriKinds = UUriKind.All,
-            string? baseDirectory = null)
+            string? baseDirectory = null,
+            CancellationToken cancellationToken = default)
         {
             var (content, encoding) = await ReadToByteArrayAsync(
                 useCacheIfOnline,
                 allowedUriKinds,
-                baseDirectory).ConfigureAwait(false);
+                baseDirectory,
+                cancellationToken).ConfigureAwait(false);
             encoding ??= Encoding.UTF8;
             return encoding.GetString(content);
         }
 
         public Task<string?> TryGetFileNameAsync(
             UUriKind allowedUriKinds = UUriKind.All,
-            string? baseDirectory = null)
+            string? baseDirectory = null,
+            CancellationToken cancellationToken = default)
         {
             var absoluteUri = FileUri.ToAbsoluteUri(allowedUriKinds, baseDirectory);
-            return TryGetFileNameAsync(absoluteUri);
+            return TryGetFileNameAsync(absoluteUri, cancellationToken);
         }
         
         // Protected methods.
         protected abstract Task<(bool Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> ExistsAsync(
-            UUri absoluteUri);
+            UUri absoluteUri,
+            CancellationToken cancellationToken);
         
         protected abstract Task<(long Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> GetByteSizeAsync(
-            UUri absoluteUri);
+            UUri absoluteUri,
+            CancellationToken cancellationToken);
         
-        protected abstract Task<(byte[] ByteArray, Encoding? Encoding)> ReadToByteArrayAsync(UUri absoluteUri);
+        protected abstract Task<(byte[] ByteArray, Encoding? Encoding)> ReadToByteArrayAsync(
+            UUri absoluteUri,
+            CancellationToken cancellationToken);
         
-        protected abstract Task<(Stream Stream, Encoding? Encoding)> ReadToStreamAsync(UUri absoluteUri);
+        protected abstract Task<(Stream Stream, Encoding? Encoding)> ReadToStreamAsync(
+            UUri absoluteUri,
+            CancellationToken cancellationToken);
 
-        protected abstract Task<string?> TryGetFileNameAsync(UUri absoluteUri);
+        protected abstract Task<string?> TryGetFileNameAsync(
+            UUri absoluteUri,
+            CancellationToken cancellationToken);
     }
 }

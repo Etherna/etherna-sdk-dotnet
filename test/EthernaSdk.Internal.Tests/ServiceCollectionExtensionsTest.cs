@@ -86,7 +86,7 @@ namespace Etherna.Sdk.Internal
 
         // Tests.
         [Fact]
-        public void AddEthernaInternalClients_ConfiguresHttpClientOfEachClient()
+        public async Task AddEthernaInternalClients_ConfiguresHttpClientOfEachClient()
         {
             // Setup.
             var services = BuildServices();
@@ -95,7 +95,7 @@ namespace Etherna.Sdk.Internal
                     configureHttpClient: httpClient => httpClient.Timeout = TimeSpan.FromSeconds(42))
                 .AddEthernaCreditClient(new Uri(CreditServiceUrl), CreditClientId, "creditSecret")
                 .AddEthernaSsoClient(SsoClientId, "ssoSecret");
-            using var serviceProvider = services.BuildServiceProvider();
+            await using var serviceProvider = services.BuildServiceProvider();
             var httpClientFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
 
             // Action.

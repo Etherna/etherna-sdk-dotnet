@@ -55,7 +55,8 @@ namespace Etherna.Sdk.Tools.Video.Models
             var subtitle = await SubtitleFile.BuildNewAsync(
                 uFileProvider.BuildNewUFile(new BasicUUri(await CreateFileHelper("en.vtt"), UUriKind.LocalAbsolute)),
                 "English",
-                "en");
+                "en",
+                cancellationToken: TestContext.Current.CancellationToken);
             var thumbnail = await BuildThumbnailFileHelper("thumb.jpg", 320, 180);
             var videoEncoding = await BuildMp4VideoEncodingHelper([(720, 1280)]);
 

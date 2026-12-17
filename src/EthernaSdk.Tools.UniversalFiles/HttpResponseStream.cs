@@ -43,6 +43,13 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) =>
             contentStream.CopyToAsync(destination, bufferSize, cancellationToken);
 
+        public override async ValueTask DisposeAsync()
+        {
+            await contentStream.DisposeAsync().ConfigureAwait(false);
+            response.Dispose();
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
+
         public override void Flush() => contentStream.Flush();
 
         public override int Read(byte[] buffer, int offset, int count) =>

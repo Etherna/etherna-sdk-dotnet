@@ -23,6 +23,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
@@ -35,7 +36,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         // Methods.
         public async Task<Models.Video> BuildVideoAsync(
             PublishedVideoManifest publishedManifest,
-            IReadOnlyChunkStore chunkStore)
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(publishedManifest);
 
@@ -63,8 +65,13 @@ namespace Etherna.Sdk.Tools.Video.Services
                             manifest.VideoSources.Single(s => s.Metadata.TotalSourceSize == 0) :
                             manifest.VideoSources.Single())
                         .Uri.ToSwarmAddress(manifestReference);
-                    var masterFile = await uFileProvider.BuildSwarmFileAsync(masterAddress, chunkStore).ConfigureAwait(false);
-                    var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile).ConfigureAwait(false) ??
+                    var masterFile = await uFileProvider.BuildSwarmFileAsync(
+                        masterAddress,
+                        chunkStore,
+                        cancellationToken).ConfigureAwait(false);
+                    var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(
+                            masterFile,
+                            cancellationToken).ConfigureAwait(false) ??
                         throw new InvalidOperationException("Invalid master playlist");
 
                     videoEncoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
@@ -72,7 +79,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                         masterFile,
                         masterAddress,
                         masterPlaylist,
-                        chunkStore).ConfigureAwait(false);
+                        chunkStore,
+                        cancellationToken).ConfigureAwait(false);
                     break;
                 }
                 case [VideoType.Mp4]:
@@ -89,7 +97,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                         variants.Add(new SingleFileVideoVariant(
                             await uFileProvider.BuildSwarmFileAsync(
                                 uri.ToSwarmAddress(manifestReference),
-                                chunkStore).ConfigureAwait(false),
+                                chunkStore,
+                                cancellationToken).ConfigureAwait(false),
                             height,
                             (int)Math.Round(height * manifest.AspectRatio)));
                     }
@@ -122,7 +131,11 @@ namespace Etherna.Sdk.Tools.Video.Services
                     (int)Math.Round(source.Width / manifest.Thumbnail.AspectRatio),
                     source.ImageType,
                     source.Width,
-                    await SwarmAddressResolver.ResolveReferenceAsync(address, chunkStore).ConfigureAwait(false)).ConfigureAwait(false));
+                    await SwarmAddressResolver.ResolveReferenceAsync(
+                        address,
+                        chunkStore,
+                        cancellationToken: cancellationToken).ConfigureAwait(false),
+                    cancellationToken).ConfigureAwait(false));
             }
 
             // Subtitles.
@@ -134,7 +147,11 @@ namespace Etherna.Sdk.Tools.Video.Services
                     uFileProvider.BuildNewUFile(new SwarmUUri(address)),
                     source.Label,
                     source.LanguageCode,
-                    await SwarmAddressResolver.ResolveReferenceAsync(address, chunkStore).ConfigureAwait(false)).ConfigureAwait(false));
+                    await SwarmAddressResolver.ResolveReferenceAsync(
+                        address,
+                        chunkStore,
+                        cancellationToken: cancellationToken).ConfigureAwait(false),
+                    cancellationToken).ConfigureAwait(false));
             }
 
             return new Models.Video(

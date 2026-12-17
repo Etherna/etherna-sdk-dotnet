@@ -12,6 +12,7 @@
 // You should have received a copy of the GNU Lesser General Public License along with Etherna SDK .Net.
 // If not, see <https://www.gnu.org/licenses/>.
 
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.UniversalFiles
@@ -26,6 +27,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             UFile inputUFile,
             UUriKind allowedUriKinds = UUriKind.All,
             string? baseDirectory = null,
-            BasicUUri? outputUUri = null);
+            BasicUUri? outputUUri = null,
+            CancellationToken cancellationToken = default);
     }
 }

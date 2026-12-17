@@ -16,6 +16,7 @@ using Etherna.Sdk.Tools.Video.Models;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
@@ -35,6 +36,7 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// </summary>
         /// <param name="publishedManifest">The published manifest, of schema version 2 or 3</param>
         /// <param name="chunkStore">The chunk store resolving the references of the files</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The video</returns>
         /// <exception cref="InvalidOperationException">
         /// The manifest is not valid, is not of schema version 2 or 3, has no thumbnail, or its sources are not the
@@ -42,7 +44,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// </exception>
         Task<Models.Video> BuildVideoAsync(
             PublishedVideoManifest publishedManifest,
-            IReadOnlyChunkStore chunkStore);
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Build the manifest that publishes a video, of schema version 3.0. Every file of the video must be on Swarm,

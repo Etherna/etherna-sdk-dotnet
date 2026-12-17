@@ -15,6 +15,7 @@
 using Etherna.SwarmSdk.Models;
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.UniversalFiles
@@ -26,13 +27,15 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         SwarmReference? swarmReference)
     {
         // Static builders.
-        public static async Task<FileBase> BuildFromUFileAsync(UFile uFile)
+        public static async Task<FileBase> BuildFromUFileAsync(
+            UFile uFile,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(uFile);
             
-            var fileSize = await uFile.GetByteSizeAsync().ConfigureAwait(false);
-            var fileName = await uFile.TryGetFileNameAsync().ConfigureAwait(false) ?? throw new InvalidOperationException(
-                $"Can't get file name from {uFile.FileUri.OriginalUri}");
+            var fileSize = await uFile.GetByteSizeAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            var fileName = await uFile.TryGetFileNameAsync(cancellationToken: cancellationToken).ConfigureAwait(false) ??
+                throw new InvalidOperationException($"Can't get file name from {uFile.FileUri.OriginalUri}");
             
             return new FileBase(fileSize, fileName,uFile, null);
         }
@@ -44,8 +47,10 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         public UUri UUri => universalFile.FileUri;
         
         // Methods.
-        public async Task<Stream> ReadToStreamAsync() => (await universalFile.ReadToStreamAsync().ConfigureAwait(false)).Stream;
+        public async Task<Stream> ReadToStreamAsync(CancellationToken cancellationToken = default) =>
+            (await universalFile.ReadToStreamAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Stream;
 
-        public Task<string> ReadToStringAsync() => universalFile.ReadToStringAsync();
+        public Task<string> ReadToStringAsync(CancellationToken cancellationToken = default) =>
+            universalFile.ReadToStringAsync(cancellationToken: cancellationToken);
     }
 }

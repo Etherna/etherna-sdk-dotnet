@@ -550,7 +550,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 BuildVideoManifestHelper(),
                 chunkDirectory.FullName,
                 postageStamper: new PostageStamper(new FakeSigner(), stampIssuer, new MemoryStampStore()),
-                compactLevel: 64);
+                compactLevel: 64,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             //every chunk is counted in the issuer, and goes to a bucket still empty
@@ -559,7 +560,8 @@ namespace Etherna.Sdk.Tools.Video.Services
             //the compacted manifest is read as any other
             var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(
                 result,
-                new LocalDirectoryChunkStore(chunkDirectory.FullName));
+                new LocalDirectoryChunkStore(chunkDirectory.FullName),
+                TestContext.Current.CancellationToken);
             Assert.Empty(publishedManifest.ValidationErrors);
             Assert.Equal(
                 ("I'm a title", "My description"),
@@ -580,7 +582,8 @@ namespace Etherna.Sdk.Tools.Video.Services
             // Run.
             var result = await videoManifestService.CreateVideoManifestChunksAsync(
                 BuildVideoManifestHelper(),
-                chunkDirectory.FullName);
+                chunkDirectory.FullName,
+                cancellationToken: TestContext.Current.CancellationToken);
             
             // Assert.
             Assert.Equal("ec872dc50a7ad0d4624a0efdac653ade83ef8d438ece35211f89a8fe1712ff11", result);
@@ -622,11 +625,13 @@ namespace Etherna.Sdk.Tools.Video.Services
             await videoManifestService.CreateVideoManifestChunksAsync(
                 BuildVideoManifestHelper(),
                 chunkDirectory.FullName,
-                postageStamper: postageStamper);
+                postageStamper: postageStamper,
+                cancellationToken: TestContext.Current.CancellationToken);
             await videoManifestService.CreateVideoManifestChunksAsync(
                 BuildVideoManifestHelper(),
                 chunkDirectory.FullName,
-                postageStamper: postageStamper);
+                postageStamper: postageStamper,
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Equal(
@@ -659,14 +664,19 @@ namespace Etherna.Sdk.Tools.Video.Services
                         "UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay",
                         [new VideoManifestImageSource("720.jpeg", ImageType.Jpeg, 720, SwarmReference.PlainZero)]),
                     captionSources: []),
-                chunkDirectory.FullName);
+                chunkDirectory.FullName,
+                cancellationToken: TestContext.Current.CancellationToken);
             var readManifest = (await videoManifestService.GetPublishedVideoManifestAsync(
                 manifestReference,
-                new LocalDirectoryChunkStore(chunkDirectory.FullName))).Manifest!;
+                new LocalDirectoryChunkStore(chunkDirectory.FullName),
+                TestContext.Current.CancellationToken)).Manifest!;
 
             // Action.
             var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-                () => videoManifestService.CreateVideoManifestChunksAsync(readManifest, chunkDirectory.FullName));
+                () => videoManifestService.CreateVideoManifestChunksAsync(
+                    readManifest,
+                    chunkDirectory.FullName,
+                    cancellationToken: TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Contains("sources/mp4/720p.mp4", exception.Message, StringComparison.Ordinal);
@@ -687,7 +697,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             VideoManifestService videoManifestService = new(new ChunkService(), logger);
         
             // Action.
-            var videoManifest = await videoManifestService.GetPublishedVideoManifestAsync(rootHash, chunkStore);
+            var videoManifest = await videoManifestService.GetPublishedVideoManifestAsync(
+                rootHash,
+                chunkStore,
+                TestContext.Current.CancellationToken);
         
             // Assert.
             Assert.Equal(test.ExpectedManifest, videoManifest);
@@ -721,13 +734,43 @@ namespace Etherna.Sdk.Tools.Video.Services
             VideoManifestService videoManifestService = new(new ChunkService());
 
             // Action.
-            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(rootHash, chunkStore);
+            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(
+                rootHash,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             //the marker is a field of 3.0, and a missing one is false: a manifest of an earlier version is not marked,
             //whatever it carries
             Assert.Empty(publishedManifest.ValidationErrors);
             Assert.Equal(expectedIsNsfw, publishedManifest.Manifest!.IsNsfw);
+        }
+
+        [Fact]
+        public async Task ParseManifestStopsWhenCanceledAsync()
+        {
+            // Setup.
+            var videoManifestService = new VideoManifestService(new ChunkService());
+            var chunkDirectory = Directory.CreateTempSubdirectory();
+            try
+            {
+                var manifestReference = await videoManifestService.CreateVideoManifestChunksAsync(
+                    BuildVideoManifestHelper(),
+                    chunkDirectory.FullName,
+                    cancellationToken: TestContext.Current.CancellationToken);
+
+                // Action and assert.
+                //a store reading the chunks from a directory, or from a node, stops a canceled read
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    videoManifestService.GetPublishedVideoManifestAsync(
+                        manifestReference,
+                        new LocalDirectoryChunkStore(chunkDirectory.FullName),
+                        new CancellationToken(true)));
+            }
+            finally
+            {
+                chunkDirectory.Delete(true);
+            }
         }
 
         [Fact]
@@ -742,7 +785,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             VideoManifestService videoManifestService = new(new ChunkService());
 
             // Action.
-            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(rootHash, chunkStore);
+            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(
+                rootHash,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.Null(publishedManifest.Manifest);
@@ -770,7 +816,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             VideoManifestService videoManifestService = new(new ChunkService());
 
             // Action.
-            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(rootHash, chunkStore);
+            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(
+                rootHash,
+                chunkStore,
+                TestContext.Current.CancellationToken);
 
             // Assert.
             //the variants and the audio renditions of an Hls source are in its directory, as the source
@@ -794,7 +843,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             VideoManifestService videoManifestService = new(new ChunkService());
         
             // Action.
-            var videoManifest = await videoManifestService.GetPublishedVideoManifestAsync(rootHash, uFileProvider);
+            var videoManifest = await videoManifestService.GetPublishedVideoManifestAsync(
+                rootHash,
+                uFileProvider,
+                TestContext.Current.CancellationToken);
         
             // Assert.
             Assert.Equal(test.ExpectedManifest, videoManifest);
@@ -932,7 +984,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 false,
                 0,
                 null);
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(strValue));
+            await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(strValue));
             return await fileHasherPipeline.HashDataAsync(stream).ConfigureAwait(false);
         }
     }

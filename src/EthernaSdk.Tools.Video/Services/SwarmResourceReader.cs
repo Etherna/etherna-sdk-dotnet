@@ -13,12 +13,12 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Sdk.Tools.UniversalFiles;
-using Etherna.Sdk.Tools.UniversalFiles.Extensions;
 using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Services;
 using Etherna.SwarmSdk.Stores;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
@@ -55,17 +55,21 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// redirects to directories).
         /// </summary>
         /// <param name="address">The file address</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The file content stream</returns>
-        public async Task<Stream> GetFileStreamAsync(SwarmAddress address)
+        public async Task<Stream> GetFileStreamAsync(
+            SwarmAddress address,
+            CancellationToken cancellationToken = default)
         {
             if (uFileProvider is null)
                 return await chunkService!.GetFileStreamFromAddressAsync(
                     address,
                     ManifestPathResolver.BrowserResolver,
-                    chunkStore!).ConfigureAwait(false);
+                    chunkStore!,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
 
             var uFile = uFileProvider.BuildNewUFile(new SwarmUUri(address));
-            return (await uFile.ReadToStreamAsync().ConfigureAwait(false)).Stream;
+            return (await uFile.ReadToStreamAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Stream;
         }
     }
 }

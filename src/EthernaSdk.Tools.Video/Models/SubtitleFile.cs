@@ -15,6 +15,7 @@
 using Etherna.Sdk.Tools.UniversalFiles;
 using Etherna.SwarmSdk.Models;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Models
@@ -40,13 +41,14 @@ namespace Etherna.Sdk.Tools.Video.Models
             UFile uFile,
             string label,
             string langaugeCode,
-            SwarmReference? swarmReference = null)
+            SwarmReference? swarmReference = null,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(uFile);
 
             // Get image info.
-            var byteSize = await uFile.GetByteSizeAsync().ConfigureAwait(false);
-            var fileName = await uFile.TryGetFileNameAsync().ConfigureAwait(false) ??
+            var byteSize = await uFile.GetByteSizeAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            var fileName = await uFile.TryGetFileNameAsync(cancellationToken: cancellationToken).ConfigureAwait(false) ??
                            throw new InvalidOperationException($"Can't get file name from {uFile.FileUri.OriginalUri}");
 
             return new SubtitleFile(

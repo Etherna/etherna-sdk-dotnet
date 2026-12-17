@@ -75,10 +75,10 @@ namespace Etherna.Sdk.Users.Index.Extensions
 
         // Tests.
         [Fact]
-        public void AddEthernaIndexClient_RegistersNoClientOfADefaultIndex()
+        public async Task AddEthernaIndexClient_RegistersNoClientOfADefaultIndex()
         {
             // Setup.
-            using var serviceProvider = BuildServiceProvider(new IndexHandler());
+            await using var serviceProvider = BuildServiceProvider(new IndexHandler());
 
             // Action.
             var indexClient = serviceProvider.GetService<IEthernaUserIndexClient>();
@@ -92,7 +92,7 @@ namespace Etherna.Sdk.Users.Index.Extensions
         {
             // Setup.
             var indexHandler = new IndexHandler();
-            using var serviceProvider = BuildServiceProvider(indexHandler);
+            await using var serviceProvider = BuildServiceProvider(indexHandler);
             var indexClientFactory = serviceProvider.GetRequiredService<IEthernaUserIndexClientFactory>();
 
             // Action.
@@ -118,10 +118,10 @@ namespace Etherna.Sdk.Users.Index.Extensions
         }
 
         [Fact]
-        public void AddEthernaIndexClient_RegistersAFactoryRefusingRelativeIndexUrls()
+        public async Task AddEthernaIndexClient_RegistersAFactoryRefusingRelativeIndexUrls()
         {
             // Setup.
-            using var serviceProvider = BuildServiceProvider(new IndexHandler());
+            await using var serviceProvider = BuildServiceProvider(new IndexHandler());
             var indexClientFactory = serviceProvider.GetRequiredService<IEthernaUserIndexClientFactory>();
 
             // Action and assert.

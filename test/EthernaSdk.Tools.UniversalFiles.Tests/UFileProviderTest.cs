@@ -21,6 +21,7 @@ using Moq;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -33,26 +34,49 @@ namespace Etherna.Sdk.Tools.UniversalFiles
     {
         // Classes.
         /// <summary>
+        /// A content whose copy is canceled as it starts, once its output is open
+        /// </summary>
+        private sealed class CanceledCopyStream(Action onCopyStarted)
+            : MemoryStream(new byte[100])
+        {
+            public override ValueTask<int> ReadAsync(
+                Memory<byte> buffer,
+                CancellationToken cancellationToken = default)
+            {
+                onCopyStarted();
+                return base.ReadAsync(buffer, cancellationToken);
+            }
+        }
+
+        /// <summary>
         /// A file with the name and the content it is given
         /// </summary>
-        private sealed class NamedUFile(string? fileName, byte[] content)
+        private sealed class NamedUFile(string? fileName, Stream content)
             : UFile(new BasicUUri("https://files.test/file"))
         {
             protected override Task<(bool Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> ExistsAsync(
-                UUri absoluteUri) =>
+                UUri absoluteUri,
+                CancellationToken cancellationToken) =>
                 throw new NotSupportedException();
 
             protected override Task<(long Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> GetByteSizeAsync(
-                UUri absoluteUri) =>
+                UUri absoluteUri,
+                CancellationToken cancellationToken) =>
                 throw new NotSupportedException();
 
-            protected override Task<(byte[] ByteArray, Encoding? Encoding)> ReadToByteArrayAsync(UUri absoluteUri) =>
+            protected override Task<(byte[] ByteArray, Encoding? Encoding)> ReadToByteArrayAsync(
+                UUri absoluteUri,
+                CancellationToken cancellationToken) =>
                 throw new NotSupportedException();
 
-            protected override Task<(Stream Stream, Encoding? Encoding)> ReadToStreamAsync(UUri absoluteUri) =>
-                Task.FromResult<(Stream, Encoding?)>((new MemoryStream(content), null));
+            protected override Task<(Stream Stream, Encoding? Encoding)> ReadToStreamAsync(
+                UUri absoluteUri,
+                CancellationToken cancellationToken) =>
+                Task.FromResult<(Stream, Encoding?)>((content, null));
 
-            protected override Task<string?> TryGetFileNameAsync(UUri absoluteUri) =>
+            protected override Task<string?> TryGetFileNameAsync(
+                UUri absoluteUri,
+                CancellationToken cancellationToken) =>
                 Task.FromResult(fileName);
         }
 
@@ -87,7 +111,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 .UseSwarmUFiles(swarmClientMock.Object);
 
             // Action.
-            var exists = await uFileProvider.BuildNewUFile(new SwarmUUri(swarmFileAddress)).ExistsAsync();
+            var exists = await uFileProvider.BuildNewUFile(new SwarmUUri(swarmFileAddress)).ExistsAsync(
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             Assert.False(exists);
@@ -107,7 +132,9 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             var uFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object);
 
             // Action.
-            var localUFile = await uFileProvider.ToLocalUFileAsync(new NamedUFile(fileName, [1, 2, 3]));
+            var localUFile = await uFileProvider.ToLocalUFileAsync(
+                new NamedUFile(fileName, new MemoryStream([1, 2, 3])),
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             var localFilePath = localUFile.FileUri.OriginalUri;
@@ -119,6 +146,38 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             {
                 File.Delete(localFilePath);
             }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ToLocalUFileAsync_LeavesNoFileWhenTheCopyIsCanceled(bool hasOutputUri)
+        {
+            // Setup.
+            var fileName = Path.GetRandomFileName();
+            var localFilePath = hasOutputUri ? Path.Combine(Path.GetTempPath(), fileName) : null;
+            using var cancellationTokenSource = new CancellationTokenSource();
+            await using var content = new CanceledCopyStream(() =>
+            {
+                //without an output uri, the copy is in a new temporary directory, under the name of the file
+                localFilePath ??= Directory.EnumerateDirectories(Path.GetTempPath())
+                    .Select(directory => Path.Combine(directory, fileName))
+                    .Single(File.Exists);
+                cancellationTokenSource.Cancel();
+            });
+            var uFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object);
+
+            // Action.
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => uFileProvider.ToLocalUFileAsync(
+                new NamedUFile(fileName, content),
+                outputUUri: hasOutputUri ? new BasicUUri(localFilePath!, UUriKind.LocalAbsolute) : null,
+                cancellationToken: cancellationTokenSource.Token));
+
+            // Assert.
+            Assert.NotNull(localFilePath);
+            Assert.False(File.Exists(localFilePath));
+            if (!hasOutputUri)
+                Assert.False(Directory.Exists(Path.GetDirectoryName(localFilePath)));
         }
 
         [Fact]
@@ -153,7 +212,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 // Action.
                 await uFileProvider.ToLocalUFileAsync(
                     uFileProvider.BuildNewUFile(new SwarmUUri(swarmFileAddress)),
-                    outputUUri: new BasicUUri(localFilePath, UUriKind.LocalAbsolute));
+                    outputUUri: new BasicUUri(localFilePath, UUriKind.LocalAbsolute),
+                    cancellationToken: TestContext.Current.CancellationToken);
 
                 // Assert.
                 Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(localFilePath, TestContext.Current.CancellationToken));
@@ -176,7 +236,9 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             var uFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object);
 
             // Action.
-            var localUFile = await uFileProvider.ToLocalUFileAsync(new NamedUFile($"../{fileName}", [1, 2, 3]));
+            var localUFile = await uFileProvider.ToLocalUFileAsync(
+                new NamedUFile($"../{fileName}", new MemoryStream([1, 2, 3])),
+                cancellationToken: TestContext.Current.CancellationToken);
 
             // Assert.
             //the copy stays in its own directory

@@ -17,6 +17,7 @@ using Etherna.Sdk.Tools.Video.Models;
 using Etherna.SwarmSdk.Hashing.Postage;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
@@ -35,6 +36,7 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// postage batch, a new one when null. Calls sharing one count once a chunk they repeat</param>
         /// <param name="compactLevel">The compaction level [0, 65535], 0 for none: the keys tried per chunk to place
         /// it in the bucket of the issuer with fewer collisions</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The reference of the manifest</returns>
         /// <exception cref="System.InvalidOperationException">A file of the manifest has no swarm reference</exception>
         Task<SwarmReference> CreateVideoManifestChunksAsync(
@@ -42,7 +44,8 @@ namespace Etherna.Sdk.Tools.Video.Services
             string chunksDirectory,
             bool createDirectory = true,
             IPostageStamper? postageStamper = null,
-            ushort compactLevel = 0);
+            ushort compactLevel = 0,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Get a published video manifest, reading its files chunk by chunk through the chunk store. It gives what
@@ -51,10 +54,12 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// </summary>
         /// <param name="manifestReference">The manifest root reference</param>
         /// <param name="chunkStore">The chunk store</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The published video manifest, with its validation errors</returns>
         Task<PublishedVideoManifest> GetPublishedVideoManifestAsync(
             SwarmReference manifestReference,
-            IReadOnlyChunkStore chunkStore);
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Get a published video manifest, reading its files through the file provider: a Swarm file provider serves
@@ -64,9 +69,11 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// </summary>
         /// <param name="manifestReference">The manifest root reference</param>
         /// <param name="uFileProvider">The file provider, reading the files</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The published video manifest, with its validation errors</returns>
         Task<PublishedVideoManifest> GetPublishedVideoManifestAsync(
             SwarmReference manifestReference,
-            IUFileProvider uFileProvider);
+            IUFileProvider uFileProvider,
+            CancellationToken cancellationToken = default);
     }
 }

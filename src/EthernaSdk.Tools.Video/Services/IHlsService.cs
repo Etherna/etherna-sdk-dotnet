@@ -17,6 +17,7 @@ using Etherna.Sdk.Tools.Video.Models;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.Sdk.Tools.Video.Services
@@ -28,7 +29,8 @@ namespace Etherna.Sdk.Tools.Video.Services
             FileBase masterFile,
             SwarmAddress? masterSwarmAddress,
             HlsMasterPlaylist masterPlaylist,
-            IReadOnlyChunkStore chunkStore);
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default);
 
         Task<HlsVideoVariant> ParseVideoVariantFromHlsStreamPlaylistFileAsync(
             FileBase streamPlaylistFile,
@@ -36,8 +38,11 @@ namespace Etherna.Sdk.Tools.Video.Services
             int height,
             int width,
             string? codecs,
-            IReadOnlyChunkStore chunkStore);
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default);
         
-        Task<HlsMasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(FileBase hlsPlaylist);
+        Task<HlsMasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(
+            FileBase hlsPlaylist,
+            CancellationToken cancellationToken = default);
     }
 }

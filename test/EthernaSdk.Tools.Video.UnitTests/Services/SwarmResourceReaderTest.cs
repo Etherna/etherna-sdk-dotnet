@@ -55,9 +55,11 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Action.
             var previewContent = await ReadToStringHelper(
-                await resourceReader.GetFileStreamAsync(rootReference));
+                await resourceReader.GetFileStreamAsync(rootReference, TestContext.Current.CancellationToken));
             var detailsContent = await ReadToStringHelper(
-                await resourceReader.GetFileStreamAsync(new SwarmAddress(rootReference, "details")));
+                await resourceReader.GetFileStreamAsync(
+                    new SwarmAddress(rootReference, "details"),
+                    TestContext.Current.CancellationToken));
 
             // Assert.
             Assert.Equal("preview content", previewContent);
@@ -143,7 +145,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 false,
                 0,
                 null);
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(strValue));
+            await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(strValue));
             return await fileHasherPipeline.HashDataAsync(stream);
         }
     }
