@@ -44,7 +44,8 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             var combined = uris[0];
             foreach (var uri in uris.Skip(1))
             {
-                var directory = combined.OriginalUri[..(combined.OriginalUri.LastIndexOf(SwarmAddress.Separator) + 1)];
+                var directoryEnd = combined.OriginalUri.AsSpan().LastIndexOf(SwarmAddress.Separator) + 1;
+                var directory = combined.OriginalUri[..directoryEnd];
                 combined = uri.UriKind == UUriKind.OnlineAbsolute ?
                     uri :
                     new SwarmUUri(
@@ -112,7 +113,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                     var swarmUri = new SwarmUri(originalUri, System.UriKind.Relative);
                     var swarmAddress = swarmUri.ToSwarmAddress(new SwarmAddress(
                         baseAddress.Reference,
-                        baseAddress.Path[..(baseAddress.Path.LastIndexOf(SwarmAddress.Separator) + 1)]));
+                        baseAddress.Path[..(baseAddress.Path.AsSpan().LastIndexOf(SwarmAddress.Separator) + 1)]));
             
                     return new SwarmUUri(swarmAddress.ToString(), UUriKind.OnlineAbsolute);
 

@@ -62,7 +62,11 @@ namespace Etherna.Sdk.Gateway.GenClients
         // Serialize a request body through the source-generated context. The JsonTypeInfo comes from the static
         // type of the body, so a null body serializes as "null" like the generated call did.
         private byte[] SerializeBody<T>(T body) =>
+#if NET11_0_OR_GREATER
+            JsonSerializer.SerializeToUtf8Bytes(body, JsonSerializerSettings.GetTypeInfo<T>());
+#else
             JsonSerializer.SerializeToUtf8Bytes(body, (JsonTypeInfo<T>)JsonSerializerSettings.GetTypeInfo(typeof(T)));
+#endif
     }
 
     internal partial class SystemClient

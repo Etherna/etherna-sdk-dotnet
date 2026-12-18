@@ -146,8 +146,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             switch (absoluteUri.UriKind)
             {
                 case UUriKind.LocalAbsolute:
-                    if (absoluteUri.OriginalUri.EndsWith('/') ||
-                        absoluteUri.OriginalUri.EndsWith('\\'))
+                    if (absoluteUri.OriginalUri is [.., '/' or '\\'])
                         return Task.FromResult<string?>(null);
                     return Task.FromResult<string?>(absoluteUri.OriginalUri.Split('/', '\\').Last());
 
@@ -156,7 +155,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                     // path ending with '/' is a directory, which has none. A name is one segment: the separators the
                     // segment escapes stay escaped.
                     var lastSegment = new Uri(absoluteUri.OriginalUri, UriKind.Absolute).Segments[^1];
-                    if (lastSegment.EndsWith('/'))
+                    if (lastSegment is [.., '/'])
                         return Task.FromResult<string?>(null);
                     return Task.FromResult<string?>(Uri.UnescapeDataString(lastSegment)
                         .Replace("/", "%2F", StringComparison.Ordinal)

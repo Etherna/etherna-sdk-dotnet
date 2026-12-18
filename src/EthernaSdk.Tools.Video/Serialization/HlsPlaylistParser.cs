@@ -66,7 +66,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             foreach (var (number, text) in ReadLines(playlistText))
             {
                 // A segment is its duration tag, and the uri that follows it (RFC 8216, 4.3.2.1).
-                if (!text.StartsWith('#'))
+                if (text is not ['#', ..])
                 {
                     if (segmentDurationLineNumber is null)
                         throw new FormatException(
@@ -155,7 +155,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     continue;
 
                 // The uri of a variant stream is the line that follows its tag (RFC 8216, 4.3.4.2).
-                if (i + 1 == lines.Length || lines[i + 1].Text.StartsWith('#'))
+                if (i + 1 == lines.Length || lines[i + 1].Text is ['#', ..])
                     throw new FormatException(
                         $"The playlist has a {StreamTag} tag without uri after it, at line {number}");
 
@@ -218,8 +218,9 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             var position = 0;
             while (position < attributeList.Length)
             {
-                var nameEnd = attributeList.IndexOf('=', position);
-                var name = nameEnd < 0 ? "" : attributeList[position..nameEnd];
+                var nameLength = attributeList.AsSpan(position).IndexOf('=');
+                var nameEnd = position + nameLength;
+                var name = nameLength < 0 ? "" : attributeList[position..nameEnd];
                 if (name.Length == 0 || !name.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-'))
                     throw new FormatException($"The playlist has an invalid attribute list, at line {lineNumber}");
 
@@ -227,17 +228,17 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 int valueEnd;
                 if (nameEnd + 1 < attributeList.Length && attributeList[nameEnd + 1] == '"')
                 {
-                    var quoteEnd = attributeList.IndexOf('"', nameEnd + 2);
-                    if (quoteEnd < 0)
+                    var valueLength = attributeList.AsSpan(nameEnd + 2).IndexOf('"');
+                    if (valueLength < 0)
                         throw new FormatException($"The playlist has an invalid attribute list, at line {lineNumber}");
+                    var quoteEnd = nameEnd + 2 + valueLength;
                     attributeValue = attributeList[(nameEnd + 2)..quoteEnd];
                     valueEnd = quoteEnd + 1;
                 }
                 else
                 {
-                    valueEnd = attributeList.IndexOf(',', nameEnd + 1);
-                    if (valueEnd < 0)
-                        valueEnd = attributeList.Length;
+                    var valueLength = attributeList.AsSpan(nameEnd + 1).IndexOf(',');
+                    valueEnd = valueLength < 0 ? attributeList.Length : nameEnd + 1 + valueLength;
                     attributeValue = attributeList[(nameEnd + 1)..valueEnd];
                 }
 
@@ -272,7 +273,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
 
             // A line that starts with '#' and not with "#EXT" is a comment (RFC 8216, 4.1).
             return lines[1..]
-                .Where(line => !line.Text.StartsWith('#') || line.Text.StartsWith(TagPrefix, StringComparison.Ordinal))
+                .Where(line => line.Text is not ['#', ..] || line.Text.StartsWith(TagPrefix, StringComparison.Ordinal))
                 .ToArray();
         }
 

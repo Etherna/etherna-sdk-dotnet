@@ -62,7 +62,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 {
                     var onlineKind = combined.UriKind & UUriKind.Online;
                     combined = new BasicUUri(
-                        uri.OriginalUri.StartsWith('/') ?
+                        uri.OriginalUri is ['/', ..] ?
                             (onlineKind == UUriKind.OnlineAbsolute ?
                                 new Uri(combined.OriginalUri, System.UriKind.Absolute).GetLeftPart(UriPartial.Authority) :
                                 "") + uri.OriginalUri :
@@ -213,7 +213,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             var path = uriKind == UUriKind.OnlineAbsolute ?
                 new Uri(uri, System.UriKind.Absolute).GetLeftPart(UriPartial.Path) :
                 uri;
-            return path[..(path.LastIndexOf('/') + 1)];
+            return path[..(path.AsSpan().LastIndexOf('/') + 1)];
         }
     }
 }

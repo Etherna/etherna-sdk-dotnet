@@ -407,6 +407,26 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         }
 
         [Theory]
+        [InlineData("/videos/master.m3u8", "master.m3u8")]
+        [InlineData("/videos/720p/", null)]
+        [InlineData("/videos/720p\\", null)]
+        public async Task TryGetFileNameAsync_NamesALocalFileAfterTheLastSegmentOfItsPath(
+            string localFilePath,
+            string? expectedFileName)
+        {
+            // Setup.
+            var uFile = new BasicUFile(
+                new BasicUUri(localFilePath, UUriKind.LocalAbsolute),
+                new Mock<IHttpClientFactory>().Object);
+
+            // Action.
+            var fileName = await uFile.TryGetFileNameAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal(expectedFileName, fileName);
+        }
+
+        [Theory]
         [InlineData("https://files.test/videos/master.m3u8?token=abc", "master.m3u8")]
         [InlineData("https://files.test/videos/video.mp4#t=10", "video.mp4")]
         [InlineData("https://files.test/videos/?id=12", null)]
