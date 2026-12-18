@@ -375,7 +375,6 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Theory]
-        [InlineData(new VideoType[0])]
         [InlineData(new[] { VideoType.Dash })]
         [InlineData(new[] { VideoType.Hls, VideoType.Mp4 })]
         public async Task BuildVideoAsync_ThrowsWithSourcesThatAreNotASingleHlsOrMp4Encoding(VideoType[] videoSourceTypes)
@@ -830,12 +829,11 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// Build a manifest as a read gives it, without the references of its entries
         /// </summary>
         private static VideoManifest BuildManifestHelper(VideoType[] videoSourceTypes, bool withThumbnail = true) =>
-            new(
+            VideoManifest.BuildManifestV2(
                 1280f / 720,
                 CreatedAt,
                 "Description",
                 TimeSpan.FromSeconds(12),
-                false,
                 "Title",
                 OwnerAddress,
                 null,

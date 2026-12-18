@@ -15,7 +15,6 @@
 using Etherna.Sdk.Tools.Video.Models;
 using Etherna.SwarmSdk.Models;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -46,11 +45,13 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
         public Dictionary<string, JsonElement>? ExtraElements { get; set; }
         
         // Methods.
-        [SuppressMessage("Performance", "CA1822:Mark members as static")]
         public ValidationError[] GetValidationErrors()
         {
             var errors = new List<ValidationError>();
-            
+
+            if (string.IsNullOrWhiteSpace(Path))
+                errors.Add(new ValidationError(ValidationErrorType.JsonConvert, "Caption has empty path"));
+
             return errors.ToArray();
         }
     }

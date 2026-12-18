@@ -50,7 +50,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
              * are kept as they are, without reading anything. */
             //video sources
             List<VideoManifestVideoSource> videoSources = [];
-            foreach (var videoSourceDto in manifestDto.Sources)
+            foreach (var videoSourceDto in manifestDto.Sources ?? [])
             {
                 videoSources.Add(new VideoManifestVideoSource(
                     videoSourceDto.Quality + ".mp4",
@@ -84,21 +84,19 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             }
             
             //manifest
-            return (new VideoManifest(
+            return TryBuildManifest(() => VideoManifest.BuildManifestV1(
                 manifestDto.Thumbnail?.AspectRatio ?? 1,
                 DateTimeOffset.FromUnixTimeMilliseconds(manifestDto.CreatedAt ?? 0),
                 manifestDto.Description,
                 TimeSpan.FromSeconds(manifestDto.Duration),
-                false, //the marker is a field of 3.0: an earlier manifest is not marked
                 manifestDto.Title,
                 manifestDto.OwnerAddress,
                 manifestDto.PersonalData,
                 videoSources,
                 thumbnail,
-                [],
                 manifestDto.UpdatedAt.HasValue ?
                     DateTimeOffset.FromUnixTimeMilliseconds(manifestDto.UpdatedAt.Value) :
-                    null), []);
+                    null));
         }
         
         public static async Task<(VideoManifest?, ValidationError[])> TryDeserializeManifest2Async(
@@ -189,7 +187,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 
             //video sources
             List<VideoManifestVideoSource> videoSources = [];
-            foreach (var videoSourceDto in detailsManifestDto.Sources)
+            foreach (var videoSourceDto in detailsManifestDto.Sources ?? [])
             {
                 var videoType = Enum.Parse<VideoType>(videoSourceDto.Type, true);
 
@@ -212,12 +210,11 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             }
 
             // Build manifest.
-            return (new VideoManifest(
+            return TryBuildManifest(() => VideoManifest.BuildManifestV2(
                 detailsManifestDto.AspectRatio,
                 DateTimeOffset.FromUnixTimeSeconds(previewManifestDto.CreatedAt),
                 detailsManifestDto.Description,
                 TimeSpan.FromSeconds(previewManifestDto.Duration),
-                false, //the marker is a field of 3.0: an earlier manifest is not marked
                 previewManifestDto.Title,
                 previewManifestDto.OwnerAddress,
                 detailsManifestDto.PersonalData,
@@ -226,7 +223,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 captions,
                 previewManifestDto.UpdatedAt.HasValue ?
                     DateTimeOffset.FromUnixTimeSeconds(previewManifestDto.UpdatedAt.Value) :
-                    null), []);
+                    null));
         }
 
         public static async Task<(VideoManifest?, ValidationError[])> TryDeserializeManifest3Async(
@@ -318,7 +315,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 
             //video sources
             List<VideoManifestVideoSource> videoSources = [];
-            foreach (var videoSourceDto in detailsManifestDto.Sources)
+            foreach (var videoSourceDto in detailsManifestDto.Sources ?? [])
             {
                 var videoType = Enum.Parse<VideoType>(videoSourceDto.Type, true);
 
@@ -363,7 +360,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             }
 
             // Build manifest.
-            return (new VideoManifest(
+            return TryBuildManifest(() => VideoManifest.BuildManifestV3(
                 detailsManifestDto.AspectRatio,
                 DateTimeOffset.FromUnixTimeSeconds(previewManifestDto.CreatedAt),
                 detailsManifestDto.Description,
@@ -377,7 +374,30 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 captions,
                 previewManifestDto.UpdatedAt.HasValue ?
                     DateTimeOffset.FromUnixTimeSeconds(previewManifestDto.UpdatedAt.Value) :
-                    null), []);
+                    null));
+        }
+
+        // Helpers.
+        /// <summary>
+        /// Build a read manifest with the builder of its schema version, giving what breaks the rules of the version as
+        /// the validation errors of the read
+        /// </summary>
+        private static (VideoManifest?, ValidationError[]) TryBuildManifest(Func<VideoManifest> buildManifest)
+        {
+            try
+            {
+                return (buildManifest(), []);
+            }
+            catch (VideoManifestValidationException e)
+            {
+                return (null, e.ValidationErrors.ToArray());
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                //the dates and the duration are converted from the numbers of the document, as milliseconds written in
+                //place of seconds
+                return (null, [new ValidationError(ValidationErrorType.JsonConvert, "A date or the duration is out of range")]);
+            }
         }
     }
 }
