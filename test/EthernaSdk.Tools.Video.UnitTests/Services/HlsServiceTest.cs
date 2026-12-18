@@ -1248,6 +1248,7 @@ namespace Etherna.Sdk.Tools.Video.Services
         [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,CODECS=\"avc1.64001f,RESOLUTION=1280x720\n720p/playlist.m3u8", "line 2")] //an unterminated quoted string
         [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,CODECS=\"avc1.64001f,mp4a.40.2\"RESOLUTION=1280x720\n720p/playlist.m3u8", "line 2")] //a missing comma after a quoted string
         [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,AUTOSELECT,RESOLUTION=1280x720\n720p/playlist.m3u8", "line 2")] //an attribute without value
+        [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,AUTOSELECT\n720p/playlist.m3u8", "line 2")] //a last attribute without value
         [InlineData("#EXTM3U\n#EXT-X-MEDIA:GROUP-ID=\"aac\",NAME=\"audio\"\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n720p/playlist.m3u8", "TYPE, at line 2")] //a rendition without type
         [InlineData("#EXTM3U\n#EXT-X-MEDIA:TYPE=TEXT,GROUP-ID=\"aac\",NAME=\"audio\"\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n720p/playlist.m3u8", "TYPE, at line 2")] //a rendition of an unknown type
         [InlineData("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,NAME=\"audio\"\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n720p/playlist.m3u8", "GROUP-ID, at line 2")] //a rendition without group

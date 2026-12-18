@@ -8,7 +8,7 @@
 [![Etherna.Sdk.Tools.Tokens on NuGet](https://img.shields.io/nuget/v/Etherna.Sdk.Tools.Tokens?label=Etherna.Sdk.Tools.Tokens)](https://www.nuget.org/packages/Etherna.Sdk.Tools.Tokens/)
 [![Etherna.Sdk.Tools.UniversalFiles on NuGet](https://img.shields.io/nuget/v/Etherna.Sdk.Tools.UniversalFiles?label=Etherna.Sdk.Tools.UniversalFiles)](https://www.nuget.org/packages/Etherna.Sdk.Tools.UniversalFiles/)
 [![Etherna.Sdk.Tools.Video on NuGet](https://img.shields.io/nuget/v/Etherna.Sdk.Tools.Video?label=Etherna.Sdk.Tools.Video)](https://www.nuget.org/packages/Etherna.Sdk.Tools.Video/)
-[![Target frameworks](https://img.shields.io/badge/.NET-9%20%7C%2010-512BD4)](#supported-frameworks)
+[![Target frameworks](https://img.shields.io/badge/.NET-10%20%7C%2011-512BD4)](#supported-frameworks)
 [![License: LGPL-3.0](https://img.shields.io/badge/license-LGPL--3.0-blue)](COPYING.LESSER)
 
 **Etherna SDK .Net** provides the .NET client libraries to consume the APIs of the
@@ -541,7 +541,7 @@ dotnet run --project samples/ConsoleUserClientSample -- -h   # prints the argume
 
 ## Supported frameworks
 
-The libraries multi-target **.NET 9 and 10**. Install them into any project on a compatible framework.
+The libraries multi-target **.NET 10 and 11**. Install them into any project on a compatible framework.
 
 The user clients bring in the ASP.NET Core shared framework, through the sign-in of Etherna
 Authentication: an application using them needs the ASP.NET Core runtime where it runs, a console one
@@ -552,7 +552,7 @@ constraints are documented in [doc/NativeAot.md](doc/NativeAot.md).
 
 ## Building and testing
 
-Etherna SDK .Net builds with the standard .NET SDK:
+Etherna SDK .Net builds with the .NET 11 SDK:
 
 ```bash
 dotnet restore EthernaSdk.sln
@@ -560,8 +560,8 @@ dotnet build   EthernaSdk.sln -c Release              # compiles every target fr
 dotnet test    --solution EthernaSdk.sln -c Release   # runs the xUnit test projects
 ```
 
-The tests run on xUnit.net v3 and Microsoft Testing Platform, which `global.json` selects for `dotnet test`
-(.NET 10 SDK or later): a project or a solution is passed with `--project` or `--solution`.
+The tests run on xUnit.net v3 and Microsoft Testing Platform, which `global.json` selects for `dotnet test`:
+a project or a solution is passed with `--project` or `--solution`.
 
 `TreatWarningsAsErrors=true` and `AnalysisMode=AllEnabledByDefault` are enabled on every project, so
 warnings break the build on every target framework.
@@ -571,7 +571,7 @@ fails on any trim or AOT warning, and by running the native binary, a smoke test
 
 ```bash
 dotnet publish test/EthernaSdk.AotCompatibility -c Release -r linux-x64   # needs clang and zlib1g-dev on Linux
-./test/EthernaSdk.AotCompatibility/bin/Release/net10.0/linux-x64/publish/EthernaSdk.AotCompatibility
+./test/EthernaSdk.AotCompatibility/bin/Release/net11.0/linux-x64/publish/EthernaSdk.AotCompatibility
 ```
 
 The restore needs the Etherna NuGet feed beside NuGet.org, for the prerelease dependencies: the root

@@ -23,7 +23,7 @@ Two gates, the second one wider than the first:
 
 ```bash
 dotnet publish test/EthernaSdk.AotCompatibility -c Release -r <rid>   # e.g. linux-x64, win-x64, osx-arm64
-./test/EthernaSdk.AotCompatibility/bin/Release/net10.0/<rid>/publish/EthernaSdk.AotCompatibility
+./test/EthernaSdk.AotCompatibility/bin/Release/net11.0/<rid>/publish/EthernaSdk.AotCompatibility
 ```
 
 The probe sets `TreatWarningsAsErrors=true` / `MSBuildTreatWarningsAsErrors=true`, so any trim or AOT warning

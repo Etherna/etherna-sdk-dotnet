@@ -14,7 +14,7 @@
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <RootNamespace>Etherna.Sdk.AotCompatibility</RootNamespace>
     <IsPackable>false</IsPackable>
@@ -40,11 +40,11 @@
        token management of Etherna.Authentication.Native, warns even on the latest version. The tokens are cached
        through Duende's own serializers: Etherna.Authentication, which exempts it the same way, documents the
        reflection fallback as never exercised. -->
-  <Target Name="ExemptKnownDirtyAssemblies" BeforeTargets="WriteIlcRspFileForCompilation;PrepareForILLink">
+  <Target Name="ExemptKnownDirtyAssemblies" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
-      <ManagedAssemblyToLink Condition="'%(Filename)' == 'Microsoft.Extensions.Caching.Hybrid'">
+      <ResolvedFileToPublish Condition="'%(Filename)' == 'Microsoft.Extensions.Caching.Hybrid'">
         <TrimmerSingleWarn>true</TrimmerSingleWarn>
-      </ManagedAssemblyToLink>
+      </ResolvedFileToPublish>
     </ItemGroup>
   </Target>
 

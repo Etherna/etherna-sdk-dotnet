@@ -207,7 +207,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             if (schemeEnd > 0 && Uri.CheckSchemeName(uri[..schemeEnd]))
                 throw new InvalidOperationException(
                     $"The playlist in {playlistDirectory} on Swarm lists a uri of scheme {uri[..schemeEnd]}, out of its manifest");
-            if (uri.StartsWith('/'))
+            if (uri is ['/', ..])
                 throw new InvalidOperationException(
                     $"The playlist in {playlistDirectory} on Swarm lists a rooted uri, out of its manifest on a gateway");
 
@@ -216,7 +216,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         private static SwarmAddress GetPlaylistDirectory(SwarmAddress playlistAddress) =>
             new(playlistAddress.Reference,
-                playlistAddress.Path[..(playlistAddress.Path.LastIndexOf(SwarmAddress.Separator) + 1)]);
+                playlistAddress.Path[..(playlistAddress.Path.AsSpan().LastIndexOf(SwarmAddress.Separator) + 1)]);
 
         private static UUri GetPlaylistDirectory(UUri playlistUri) => playlistUri switch
         {
