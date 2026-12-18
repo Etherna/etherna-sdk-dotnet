@@ -14,6 +14,7 @@
 
 using Etherna.Sdk.Tools.Video.Models;
 using Etherna.SwarmSdk.Models;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
@@ -51,8 +52,14 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
         {
             var errors = new List<ValidationError>();
 
+            if (string.IsNullOrWhiteSpace(Path))
+                errors.Add(new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has empty path"));
+
             if (string.IsNullOrWhiteSpace(Type))
                 errors.Add(new ValidationError(ValidationErrorType.InvalidThumbnailSource, $"Thumbnail has empty type"));
+            else if (!Enum.TryParse<ImageType>(Type, true, out var imageType) ||
+                     !Enum.IsDefined(imageType))
+                errors.Add(new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has unknown type"));
             
             if (Width <= 0)
                 errors.Add(new ValidationError(ValidationErrorType.InvalidThumbnailSource, $"Thumbnail has wrong width"));

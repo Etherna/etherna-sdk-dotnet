@@ -69,26 +69,9 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
         public Dictionary<string, JsonElement>? ExtraElements { get; set; }
         
         // Methods.
-        [SuppressMessage("ReSharper", "ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract")]
-        public ValidationError[] GetValidationErrors()
-        {
-            var errors = new List<ValidationError>();
-            
-            if (CreatedAt <= 0)
-                errors.Add(new ValidationError(ValidationErrorType.MissingManifestCreationTime));
-            
-            if (Duration == 0)
-                errors.Add(new ValidationError(ValidationErrorType.MissingDuration));
-
-            if (string.IsNullOrWhiteSpace(Title))
-                errors.Add(new ValidationError(ValidationErrorType.MissingTitle));
-            else if (Title.Length > TitleMaxLength)
-                errors.Add(new ValidationError(ValidationErrorType.InvalidTitle, "Title is too long"));
-            
-            if (Thumbnail is not null)
-                errors.AddRange(Thumbnail.GetValidationErrors());
-            
-            return errors.ToArray();
-        }
+        /// <summary>
+        /// Get what is not valid in the entries of the document. The builder of the manifest verifies its values
+        /// </summary>
+        public ValidationError[] GetValidationErrors() => Thumbnail?.GetValidationErrors() ?? [];
     }
 }

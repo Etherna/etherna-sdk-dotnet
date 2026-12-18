@@ -58,6 +58,9 @@ namespace Etherna.Sdk.Tools.Video.Services
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(manifest);
+
+            //a manifest read from an earlier version was verified with its rules, while it is written as a 3.0 one
+            manifest.VerifyV3();
             
             //every chunk of the manifest is stamped by the same stamper, and counted in the same buckets, so the
             //compaction spreads them all, and a chunk that repeats across the files is counted once

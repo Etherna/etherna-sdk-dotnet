@@ -64,6 +64,11 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// A file of the video has no Swarm reference, or its encoding can't be published: it is not an Hls or an Mp4
         /// one.
         /// </exception>
+        /// <exception cref="VideoManifestValidationException">
+        /// A value of the video can't be in a manifest, as a title, a description or personal data over the limits of
+        /// <see cref="VideoManifest"/>. The files are on Swarm at this point: a client checks the texts with those
+        /// limits before uploading them.
+        /// </exception>
         VideoManifest BuildVideoManifest(
             Models.Video video,
             EthAddress ownerEthAddress,

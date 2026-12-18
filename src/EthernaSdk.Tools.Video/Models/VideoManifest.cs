@@ -13,6 +13,8 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Sdk.Tools.Video.Serialization;
+using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1;
+using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2;
 using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3;
 using Etherna.SwarmSdk.Models;
 using System;
@@ -24,46 +26,223 @@ using System.Text.Json;
 namespace Etherna.Sdk.Tools.Video.Models
 {
     /// <summary>
-    /// Video Manifest utility class, able to serialize/deserialize to/from json
+    /// The metadata of a published video, as a manifest declares them. Each schema version of the manifest has its own
+    /// builder, the only way to get an instance: it verifies the values with the rules of its version, the limits of the
+    /// texts included. A new manifest is built with the one of the last version, which is the version the SDK writes
     /// </summary>
     [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase")]
-    public class VideoManifest(
-        float aspectRatio,
-        DateTimeOffset createdAt,
-        string description,
-        TimeSpan duration,
-        bool isNsfw,
-        string title,
-        EthAddress ownerEthAddress,
-        string? personalData,
-        IEnumerable<VideoManifestVideoSource> videoSources,
-        VideoManifestImage? thumbnail,
-        IEnumerable<VideoManifestCaptionSource> captionSources,
-        DateTimeOffset? updatedAt = null)
+    public sealed class VideoManifest
     {
+        // Consts.
+        /// <summary>
+        /// The characters a new manifest admits in its description, as its readers do: it is the limit of the last
+        /// schema version, not the one of an earlier version read from Swarm
+        /// </summary>
+        public const int DescriptionMaxLength = Manifest3DetailsDto.DescriptionMaxLength;
+
+        /// <summary>
+        /// The characters a new manifest admits in its personal data, as its readers do: it is the limit of the last
+        /// schema version, not the one of an earlier version read from Swarm
+        /// </summary>
+        public const int PersonalDataMaxLength = Manifest3DetailsDto.PersonalDataMaxLength;
+
+        /// <summary>
+        /// The characters a new manifest admits in its title, as its readers do: it is the limit of the last schema
+        /// version, not the one of an earlier version read from Swarm
+        /// </summary>
+        public const int TitleMaxLength = Manifest3PreviewDto.TitleMaxLength;
+
+        // Constructor.
+        private VideoManifest(
+            float aspectRatio,
+            DateTimeOffset createdAt,
+            string description,
+            TimeSpan duration,
+            bool isNsfw,
+            string title,
+            EthAddress ownerEthAddress,
+            string? personalData,
+            IEnumerable<VideoManifestVideoSource> videoSources,
+            VideoManifestImage? thumbnail,
+            IEnumerable<VideoManifestCaptionSource> captionSources,
+            DateTimeOffset? updatedAt)
+        {
+            ArgumentNullException.ThrowIfNull(captionSources);
+            ArgumentNullException.ThrowIfNull(videoSources);
+
+            AspectRatio = aspectRatio;
+            CaptionSources = captionSources
+                .Select(s => (new SwarmUri($"captions/{s.FileName}", UriKind.Relative), s))
+                .ToArray();
+            CreatedAt = createdAt;
+            Description = description;
+            Duration = duration;
+            IsNsfw = isNsfw;
+            OwnerEthAddress = ownerEthAddress;
+            PersonalData = TryParsePersonalData(personalData);
+            PersonalDataRaw = personalData;
+            Thumbnail = thumbnail;
+            Title = title;
+            UpdatedAt = updatedAt;
+            VideoSources = videoSources
+                .Select(s => (new SwarmUri(
+                    VideoManifestVideoSource.GetManifestVideoSourceBaseDirectory(s.VideoType) + s.SourceRelativePath,
+                    UriKind.Relative), s))
+                .ToArray();
+        }
+
+        // Builders.
+        /// <summary>
+        /// Build a manifest read from a document of schema version 1.x, which has no captions and no marker of the
+        /// videos not safe for work.
+        /// </summary>
+        internal static VideoManifest BuildManifestV1(
+            float aspectRatio,
+            DateTimeOffset createdAt,
+            string description,
+            TimeSpan duration,
+            string title,
+            EthAddress ownerEthAddress,
+            string? personalData,
+            IEnumerable<VideoManifestVideoSource> videoSources,
+            VideoManifestImage? thumbnail,
+            DateTimeOffset? updatedAt = null)
+        {
+            var manifest = new VideoManifest(
+                aspectRatio,
+                createdAt,
+                description,
+                duration,
+                false,
+                title,
+                ownerEthAddress,
+                personalData,
+                videoSources,
+                thumbnail,
+                [],
+                updatedAt);
+            ThrowIfAny(manifest.GetCommonValidationErrors(
+                Manifest1Dto.TitleMaxLength,
+                Manifest1Dto.DescriptionMaxLength,
+                Manifest1Dto.PersonalDataMaxLength));
+            return manifest;
+        }
+
+        /// <summary>
+        /// Build a manifest read from a document of schema version 2.x, which has no marker of the videos not safe for
+        /// work.
+        /// </summary>
+        internal static VideoManifest BuildManifestV2(
+            float aspectRatio,
+            DateTimeOffset createdAt,
+            string description,
+            TimeSpan duration,
+            string title,
+            EthAddress ownerEthAddress,
+            string? personalData,
+            IEnumerable<VideoManifestVideoSource> videoSources,
+            VideoManifestImage? thumbnail,
+            IEnumerable<VideoManifestCaptionSource> captionSources,
+            DateTimeOffset? updatedAt = null)
+        {
+            var manifest = new VideoManifest(
+                aspectRatio,
+                createdAt,
+                description,
+                duration,
+                false,
+                title,
+                ownerEthAddress,
+                personalData,
+                videoSources,
+                thumbnail,
+                captionSources,
+                updatedAt);
+            List<ValidationError> errors =
+            [
+                ..manifest.GetCommonValidationErrors(
+                    Manifest2PreviewDto.TitleMaxLength,
+                    Manifest2DetailsDto.DescriptionMaxLength,
+                    Manifest2DetailsDto.PersonalDataMaxLength),
+                ..manifest.GetCreationTimeAndAspectRatioValidationErrors()
+            ];
+            if (manifest.VideoSources.Count(s => s.Metadata.TotalSourceSize == 0) > 1)
+                errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "More than one video source has 0 size"));
+            ThrowIfAny(errors);
+            return manifest;
+        }
+
+        /// <summary>
+        /// Build a manifest of schema version 3.0, the one the SDK writes: the manifest it gives is valid for the
+        /// readers of that version.
+        /// </summary>
+        /// <param name="aspectRatio">The aspect ratio of the video</param>
+        /// <param name="createdAt">The creation date of the video</param>
+        /// <param name="description">The description, up to <see cref="DescriptionMaxLength"/> characters</param>
+        /// <param name="duration">The duration of the video, at least a second</param>
+        /// <param name="isNsfw">Whether the author marked the video as not safe for work</param>
+        /// <param name="title">The title, up to <see cref="TitleMaxLength"/> characters</param>
+        /// <param name="ownerEthAddress">The address of the owner of the video</param>
+        /// <param name="personalData">The personal data of the client publishing the video, if any, up to
+        /// <see cref="PersonalDataMaxLength"/> characters</param>
+        /// <param name="videoSources">The sources of the video, at least one, and only one of type Hls</param>
+        /// <param name="thumbnail">The thumbnail, if any</param>
+        /// <param name="captionSources">The captions</param>
+        /// <param name="updatedAt">The date of the update, when the manifest replaces a published one</param>
+        /// <returns>The manifest</returns>
+        /// <exception cref="VideoManifestValidationException">
+        /// A value breaks the rules of the version. The exception lists every one that does.
+        /// </exception>
+        public static VideoManifest BuildManifestV3(
+            float aspectRatio,
+            DateTimeOffset createdAt,
+            string description,
+            TimeSpan duration,
+            bool isNsfw,
+            string title,
+            EthAddress ownerEthAddress,
+            string? personalData,
+            IEnumerable<VideoManifestVideoSource> videoSources,
+            VideoManifestImage? thumbnail,
+            IEnumerable<VideoManifestCaptionSource> captionSources,
+            DateTimeOffset? updatedAt = null)
+        {
+            var manifest = new VideoManifest(
+                aspectRatio,
+                createdAt,
+                description,
+                duration,
+                isNsfw,
+                title,
+                ownerEthAddress,
+                personalData,
+                videoSources,
+                thumbnail,
+                captionSources,
+                updatedAt);
+            manifest.VerifyV3();
+            return manifest;
+        }
+
         // Properties.
-        public float AspectRatio { get; } = aspectRatio;
+        public float AspectRatio { get; }
         public IEnumerable<(SwarmUri Uri, VideoManifestCaptionSource Source)> CaptionSources { get; }
-            = captionSources.Select(s => (new SwarmUri($"captions/{s.FileName}", UriKind.Relative), s));
-        public DateTimeOffset CreatedAt { get; } = createdAt;
-        public string Description { get; } = description;
-        public TimeSpan Duration { get; } = duration;
+        public DateTimeOffset CreatedAt { get; }
+        public string Description { get; }
+        public TimeSpan Duration { get; }
         /// <summary>
         /// Whether the author marked the video as not safe for work, so that an index and a client can leave it out
         /// of their default listings
         /// </summary>
-        public bool IsNsfw { get; } = isNsfw;
-        public string Title { get; } = title;
-        public EthAddress OwnerEthAddress { get; } = ownerEthAddress;
-        public VideoManifestPersonalData? PersonalData { get; } = TryParsePersonalData(personalData);
-        public string? PersonalDataRaw { get; } = personalData;
-        public VideoManifestImage? Thumbnail { get; } = thumbnail;
-        public DateTimeOffset? UpdatedAt { get; set; } = updatedAt;
+        public bool IsNsfw { get; }
+        public string Title { get; }
+        public EthAddress OwnerEthAddress { get; }
+        public VideoManifestPersonalData? PersonalData { get; }
+        public string? PersonalDataRaw { get; }
+        public VideoManifestImage? Thumbnail { get; }
+        public DateTimeOffset? UpdatedAt { get; set; }
         public IEnumerable<(SwarmUri Uri, VideoManifestVideoSource Metadata)> VideoSources { get; }
-            = videoSources.Select(s => (new SwarmUri(
-                VideoManifestVideoSource.GetManifestVideoSourceBaseDirectory(s.VideoType) + s.SourceRelativePath,
-                UriKind.Relative), s));
-        
+
         // Methods.
         public override bool Equals(object? obj)
         {
@@ -107,9 +286,37 @@ namespace Etherna.Sdk.Tools.Video.Models
             return hashCode.ToHashCode();
         }
         
-        public string SerializeDetailsManifest()
+        public string SerializeDetailsManifest() =>
+            JsonSerializer.Serialize(BuildDetailsDto(), ManifestJsonSerializerContext.Default.Manifest3DetailsDto);
+
+        public string SerializePreviewManifest() =>
+            JsonSerializer.Serialize(BuildPreviewDto(), ManifestJsonSerializerContext.Default.Manifest3PreviewDto);
+
+        // Internal methods.
+        /// <summary>
+        /// Verify the manifest with the rules of schema version 3.0, the one it is written with: a manifest read from
+        /// an earlier version was verified with the rules of that one.
+        /// </summary>
+        /// <exception cref="VideoManifestValidationException">A value breaks the rules of the version</exception>
+        internal void VerifyV3()
         {
-            var manifestDetails = new Manifest3DetailsDto(
+            List<ValidationError> errors =
+            [
+                ..GetCommonValidationErrors(TitleMaxLength, DescriptionMaxLength, PersonalDataMaxLength),
+                ..GetCreationTimeAndAspectRatioValidationErrors()
+            ];
+            //an Hls video has one source, its master playlist, which lists the variants and the renditions
+            if (VideoSources.Count(s => s.Metadata.VideoType == VideoType.Hls) > 1)
+                errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "More than one Hls video source"));
+            //the entries are verified as their readers do, on the documents to write
+            errors.AddRange(BuildPreviewDto().GetValidationErrors());
+            errors.AddRange(BuildDetailsDto().GetValidationErrors());
+            ThrowIfAny(errors);
+        }
+
+        // Helpers.
+        private Manifest3DetailsDto BuildDetailsDto() =>
+            new(
                 description: Description,
                 aspectRatio: AspectRatio,
                 personalData: PersonalDataRaw,
@@ -135,10 +342,8 @@ namespace Etherna.Sdk.Tools.Video.Models
                             path: r.Uri,
                             size: r.AudioRendition.TotalSourceSize)) :
                         null)));
-            return JsonSerializer.Serialize(manifestDetails, ManifestJsonSerializerContext.Default.Manifest3DetailsDto);
-        }
 
-        public string SerializePreviewManifest()
+        private Manifest3PreviewDto BuildPreviewDto()
         {
             Manifest3ThumbnailDto? thumbnailDto = null;
             if (Thumbnail is not null)
@@ -152,7 +357,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                         path: s.Uri)));
             }
 
-            var manifestPreview = new Manifest3PreviewDto(
+            return new Manifest3PreviewDto(
                 title: Title,
                 createdAt: CreatedAt.ToUnixTimeSeconds(),
                 updatedAt: UpdatedAt?.ToUnixTimeSeconds(),
@@ -160,10 +365,72 @@ namespace Etherna.Sdk.Tools.Video.Models
                 duration: (long)Duration.TotalSeconds,
                 thumbnail: thumbnailDto,
                 nsfw: IsNsfw);
-            return JsonSerializer.Serialize(manifestPreview, ManifestJsonSerializerContext.Default.Manifest3PreviewDto);
         }
-        
-        // Helpers.
+
+        /// <summary>
+        /// Get what breaks the rules every schema version has, each one with its own limits for the texts
+        /// </summary>
+        [SuppressMessage("ReSharper", "ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract")]
+        private List<ValidationError> GetCommonValidationErrors(
+            int titleMaxLength,
+            int descriptionMaxLength,
+            int personalDataMaxLength)
+        {
+            List<ValidationError> errors = [];
+
+            //the manifest declares the duration in seconds
+            if ((long)Duration.TotalSeconds == 0)
+                errors.Add(new ValidationError(ValidationErrorType.MissingDuration));
+
+            if (string.IsNullOrWhiteSpace(Title))
+                errors.Add(new ValidationError(ValidationErrorType.MissingTitle));
+            else if (Title.Length > titleMaxLength)
+                errors.Add(new ValidationError(
+                    ValidationErrorType.InvalidTitle,
+                    $"Title is too long: {Title.Length} characters, the limit is {titleMaxLength}"));
+
+            if (Description is null)
+                errors.Add(new ValidationError(ValidationErrorType.MissingDescription));
+            else if (Description.Length > descriptionMaxLength)
+                errors.Add(new ValidationError(
+                    ValidationErrorType.InvalidDescription,
+                    $"Description is too long: {Description.Length} characters, the limit is {descriptionMaxLength}"));
+
+            if (PersonalDataRaw is not null &&
+                PersonalDataRaw.Length > personalDataMaxLength)
+                errors.Add(new ValidationError(
+                    ValidationErrorType.InvalidPersonalData,
+                    $"Personal data is too long: {PersonalDataRaw.Length} characters, the limit is {personalDataMaxLength}"));
+
+            if (!VideoSources.Any())
+                errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Missing sources"));
+
+            return errors;
+        }
+
+        /// <summary>
+        /// Get what breaks the rules on the values a manifest declares from schema version 2.0
+        /// </summary>
+        private List<ValidationError> GetCreationTimeAndAspectRatioValidationErrors()
+        {
+            List<ValidationError> errors = [];
+
+            //the manifest declares the creation date in seconds from the unix epoch
+            if (CreatedAt.ToUnixTimeSeconds() <= 0)
+                errors.Add(new ValidationError(ValidationErrorType.MissingManifestCreationTime));
+
+            if (AspectRatio <= 0)
+                errors.Add(new ValidationError(ValidationErrorType.InvalidAspectRatio));
+
+            return errors;
+        }
+
+        private static void ThrowIfAny(List<ValidationError> errors)
+        {
+            if (errors.Count != 0)
+                throw new VideoManifestValidationException(errors);
+        }
+
         private static VideoManifestPersonalData? TryParsePersonalData(string? personalDataRaw)
         {
             if (personalDataRaw is null) return null;

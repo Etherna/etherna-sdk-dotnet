@@ -76,6 +76,9 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
 
             if (string.IsNullOrWhiteSpace(Type))
                 errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source has empty type"));
+            else if (!Enum.TryParse<VideoType>(Type, true, out var videoType) ||
+                     !Enum.IsDefined(videoType))
+                errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source has unknown type"));
 
             //an Hls source lists the variants and the audio renditions of its master playlist, and no other source
             //has them

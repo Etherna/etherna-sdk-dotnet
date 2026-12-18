@@ -113,7 +113,6 @@ namespace Etherna.Sdk.Tools.Video.Services
                         variants.ToArray());
                     break;
                 }
-                case []: throw new InvalidOperationException($"The manifest {manifestReference} has no video source");
                 case [_]: throw new InvalidOperationException("Unsupported encoding");
                 default: throw new InvalidOperationException("Inconsistent encoding");
             }
@@ -244,7 +243,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     GetSwarmReference(subtitleFile)));
 
             //the captions are built here, so that a file without its reference is reported by this call
-            return new VideoManifest(
+            return VideoManifest.BuildManifestV3(
                 video.AspectRatio,
                 createdAt,
                 video.Description,

@@ -411,6 +411,12 @@ Given the postage stamper of the upload, whose issuer counts the chunks in the b
 and a compaction level, it places those chunks in the emptier buckets of the batch, so that the batch
 needs less depth. The calls sharing a stamper count once a chunk they repeat.
 
+A new manifest is built with `VideoManifest.BuildManifestV3`, or from a video as below. Both refuse the
+values that the readers of the manifest would refuse, with a `VideoManifestValidationException` that lists
+them in its `ValidationErrors`. The texts of a new manifest have a limit, `VideoManifest.TitleMaxLength`,
+`VideoManifest.DescriptionMaxLength` and `VideoManifest.PersonalDataMaxLength`: check them before uploading
+the files of a video.
+
 ### Publish a video, and rebuild it from its manifest
 
 A manifest knows nothing of what it publishes. The video itself is a `Video`: its title and its

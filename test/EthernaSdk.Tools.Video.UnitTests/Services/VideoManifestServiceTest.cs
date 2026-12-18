@@ -32,6 +32,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -47,6 +48,19 @@ namespace Etherna.Sdk.Tools.Video.Services
         {
             public Func<IChunkStore, Task<SwarmReference>> UploadContentsAsync { get; } = uploadContentsAsync;
             public PublishedVideoManifest ExpectedManifest { get; } = expectedManifest;
+        }
+
+        public class ValidateManifestTestElement(
+            int majorVersion,
+            Action<JsonObject, JsonObject> alterDocuments,
+            params ValidationError[] expectedErrors)
+        {
+            /// <summary>
+            /// Alters the preview and the details of a valid manifest, the same document for a v1 one
+            /// </summary>
+            public Action<JsonObject, JsonObject> AlterDocuments { get; } = alterDocuments;
+            public IEnumerable<ValidationError> ExpectedErrors { get; } = expectedErrors;
+            public int MajorVersion { get; } = majorVersion;
         }
 
         // Data.
@@ -114,7 +128,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                         },
                         new PublishedVideoManifest(
                             "8b6e2fc7b55d1d30c932677267b3806faaf715bffddceabcacba80a55a69db86", 
-                            new VideoManifest(
+                            VideoManifest.BuildManifestV3(
                                 1.7777778f,
                                 DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00"),
                                 "my description",
@@ -231,12 +245,11 @@ namespace Etherna.Sdk.Tools.Video.Services
                         },
                         new PublishedVideoManifest(
                             "845238e3bd8110f88709768946394b8bcf562f0f0253c3c39df1cacaf3800ddd", 
-                            new VideoManifest(
+                            VideoManifest.BuildManifestV2(
                                 1.7777778f,
                                 DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00"),
                                 "my description",
                                 TimeSpan.FromSeconds(587),
-                                false,
                                 "I'm a title",
                                 "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
                                 """{"v":"1","cliName":"EthernaImporter","cliV":"0.3.9.0","srcName":"youtube","srcVId":"5a7ace3d1c209f7f1982fa4ed0113d8fb35bdbf2698761cb4f8da276bbef3993"}""",
@@ -360,12 +373,11 @@ namespace Etherna.Sdk.Tools.Video.Services
                         },
                         new PublishedVideoManifest(
                             "1e43dd2d93290662dc37598b2d12ce1e3ac39f85f07195087f593a768c69b4c1",
-                            new VideoManifest(
+                            VideoManifest.BuildManifestV2(
                                 1.7777778f,
                                 DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00"),
                                 "my description",
                                 TimeSpan.FromSeconds(587),
-                                false,
                                 "I'm a title",
                                 "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
                                 """{"v":"1","cliName":"EthernaImporter","cliV":"0.3.9.0","srcName":"youtube","srcVId":"5a7ace3d1c209f7f1982fa4ed0113d8fb35bdbf2698761cb4f8da276bbef3993"}""",
@@ -432,12 +444,11 @@ namespace Etherna.Sdk.Tools.Video.Services
                         },
                         new PublishedVideoManifest(
                             "8c831938f7f10cc57a8a68a55f473868324e0c3dafe9313bfd70f4343abedb91",
-                            new VideoManifest(
+                            VideoManifest.BuildManifestV1(
                                 1.7777777777777777f,
                                 DateTimeOffset.Parse("8/13/2022 1:35:33.617 PM +00:00"),
                                 "test!!!",
                                 TimeSpan.FromSeconds(19),
-                                false,
                                 "title 3",
                                 "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
                                 personalData: null,
@@ -467,7 +478,6 @@ namespace Etherna.Sdk.Tools.Video.Services
                                             480,
                                             "0b7425036143ed65932ac64cd6c4ddb4f2fd3e9bd51ed0f13bd406926c45c325")
                                     ]),
-                                [],
                                 updatedAt: DateTimeOffset.Parse("8/13/2022 1:35:33.617 PM +00:00")),
                             [],
                             new Version(1, 1))));
@@ -486,12 +496,11 @@ namespace Etherna.Sdk.Tools.Video.Services
                         },
                         new PublishedVideoManifest(
                             "4a6dc04a9c07b9987ae18e3e8ea3185e828efdce9e27ea30ad644b762b531cb4",
-                            new VideoManifest(
+                            VideoManifest.BuildManifestV1(
                                 1.7777777777777777f,
                                 DateTimeOffset.Parse("2/17/2022 9:46:39.100 AM +00:00"),
                                 "desc",
                                 TimeSpan.FromSeconds(18),
-                                false,
                                 "Test 1",
                                 "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
                                 personalData: null,
@@ -521,11 +530,92 @@ namespace Etherna.Sdk.Tools.Video.Services
                                             480,
                                             "0b7425036143ed65932ac64cd6c4ddb4f2fd3e9bd51ed0f13bd406926c45c325")
                                     ]),
-                                [],
                                 updatedAt: null),
                             [],
                             new Version(1, 0))));
                 }
+
+                return tests.Select(t => new object[] { t });
+            }
+        }
+
+        public static IEnumerable<object[]> ValidateManifestTests
+        {
+            get
+            {
+                var outOfRangeError = new ValidationError(ValidationErrorType.JsonConvert, "A date or the duration is out of range");
+                var tests = new List<ValidateManifestTestElement>();
+
+                //rules of every version
+                foreach (var version in new[] { 1, 2, 3 })
+                    tests.AddRange([
+                        new(version, (preview, details) =>
+                        {
+                            preview["title"] = new string('t', 200);
+                            details["description"] = new string('d', 5000);
+                            details["personalData"] = new string('p', 200);
+                        }),
+                        new(version, (preview, _) => preview["title"] = new string('t', 201),
+                            new ValidationError(ValidationErrorType.InvalidTitle, "Title is too long: 201 characters, the limit is 200")),
+                        new(version, (_, details) => details["description"] = new string('d', 5001),
+                            new ValidationError(ValidationErrorType.InvalidDescription, "Description is too long: 5001 characters, the limit is 5000")),
+                        new(version, (_, details) => details["personalData"] = new string('p', 201),
+                            new ValidationError(ValidationErrorType.InvalidPersonalData, "Personal data is too long: 201 characters, the limit is 200")),
+                        new(version, (preview, details) =>
+                            {
+                                preview.Remove("title");
+                                preview["duration"] = 0;
+                                details.Remove("description");
+                                details.Remove("sources");
+                            },
+                            new ValidationError(ValidationErrorType.MissingDuration),
+                            new ValidationError(ValidationErrorType.MissingTitle),
+                            new ValidationError(ValidationErrorType.MissingDescription),
+                            new ValidationError(ValidationErrorType.InvalidVideoSource, "Missing sources")),
+                        new(version, (_, details) => details["sources"] = new JsonArray(),
+                            new ValidationError(ValidationErrorType.InvalidVideoSource, "Missing sources")),
+                        new(version, (preview, _) => preview["createdAt"] = 1720111542000000, outOfRangeError),
+                        new(version, (preview, _) => preview["updatedAt"] = 1720111542000000, outOfRangeError),
+                        new(version, (preview, _) => preview["duration"] = 999999999999999, outOfRangeError)
+                    ]);
+
+                //a v1 manifest can have no creation date
+                tests.Add(new(1, (preview, _) => preview.Remove("createdAt")));
+
+                //rules of v2 and v3
+                foreach (var version in new[] { 2, 3 })
+                    tests.AddRange([
+                        new(version, (preview, _) => preview.Remove("createdAt"),
+                            new ValidationError(ValidationErrorType.MissingManifestCreationTime)),
+                        new(version, (_, details) => details.Remove("aspectRatio"),
+                            new ValidationError(ValidationErrorType.InvalidAspectRatio)),
+                        new(version, (_, details) => details["captions"]![0]!.AsObject().Remove("path"),
+                            new ValidationError(ValidationErrorType.JsonConvert, "Caption has empty path")),
+                        new(version, (_, details) => details["sources"]![0]!["type"] = "foo",
+                            new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source has unknown type")),
+                        new(version, (preview, _) => preview["thumbnail"]!["sources"]![0]!.AsObject().Remove("path"),
+                            new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has empty path")),
+                        new(version, (preview, _) => preview["thumbnail"]!["sources"]![0]!["type"] = "foo",
+                            new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has unknown type"))
+                    ]);
+
+                //the sources of an Hls video: the one without size is the master playlist of a v2 manifest, and the
+                //only Hls source of a v3 one, whatever the case of its type
+                tests.Add(new(
+                    2,
+                    (_, details) => details["sources"] = JsonNode.Parse(
+                        """[{"type":"hls","path":"sources/hls/a.m3u8","size":0},{"type":"hls","path":"sources/hls/b.m3u8","size":0}]"""),
+                    new ValidationError(ValidationErrorType.InvalidVideoSource, "More than one video source has 0 size")));
+                tests.Add(new(
+                    3,
+                    (_, details) => details["sources"] = JsonNode.Parse(
+                        """
+                        [
+                            {"type":"hls","path":"sources/hls/a.m3u8","size":1,"variants":[{"path":"sources/hls/a/playlist.m3u8","quality":"720p","size":1}]},
+                            {"type":"HLS","path":"sources/hls/b.m3u8","size":1,"variants":[{"path":"sources/hls/b/playlist.m3u8","quality":"720p","size":1}]}
+                        ]
+                        """),
+                    new ValidationError(ValidationErrorType.InvalidVideoSource, "More than one Hls video source")));
 
                 return tests.Select(t => new object[] { t });
             }
@@ -643,13 +733,46 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Fact]
+        public async Task CreateVideoManifestChunksFromManifestOfAnEarlierVersionThrowsAsync()
+        {
+            // Setup.
+            //a v1 manifest can have no creation date, which a 3.0 one requires
+            var manifest = VideoManifest.BuildManifestV1(
+                aspectRatio: 1.78f,
+                createdAt: DateTimeOffset.UnixEpoch,
+                description: "My description",
+                duration: TimeSpan.FromSeconds(42),
+                title: "I'm a title",
+                ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
+                personalData: null,
+                videoSources: [new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], [], [], SwarmReference.PlainZero)],
+                thumbnail: null);
+            var videoManifestService = new VideoManifestService(new ChunkService());
+            var chunkDirectory = Directory.CreateTempSubdirectory();
+
+            // Action.
+            var exception = await Assert.ThrowsAsync<VideoManifestValidationException>(
+                () => videoManifestService.CreateVideoManifestChunksAsync(
+                    manifest,
+                    chunkDirectory.FullName,
+                    cancellationToken: TestContext.Current.CancellationToken));
+
+            // Assert.
+            Assert.Equal([new ValidationError(ValidationErrorType.MissingManifestCreationTime)], exception.ValidationErrors);
+            Assert.Empty(Directory.GetFileSystemEntries(chunkDirectory.FullName));
+
+            // Cleanup.
+            Directory.Delete(chunkDirectory.FullName, true);
+        }
+
+        [Fact]
         public async Task CreateVideoManifestChunksFromReadManifestThrowsAsync()
         {
             // Setup.
             var videoManifestService = new VideoManifestService(new ChunkService());
             var chunkDirectory = Directory.CreateTempSubdirectory();
             var manifestReference = await videoManifestService.CreateVideoManifestChunksAsync(
-                new VideoManifest(
+                VideoManifest.BuildManifestV3(
                     aspectRatio: 1.78f,
                     createdAt: new DateTimeOffset(2026, 01, 01, 0, 0, 0, TimeSpan.Zero),
                     description: "My description",
@@ -829,6 +952,34 @@ namespace Etherna.Sdk.Tools.Video.Services
                 publishedManifest.ValidationErrors.Select(e => (e.ErrorType, e.ErrorMessage)));
         }
 
+        [Theory, MemberData(nameof(ValidateManifestTests))]
+        public async Task ParseManifestValidatesItWithTheRulesOfItsVersionAsync(ValidateManifestTestElement test)
+        {
+            ArgumentNullException.ThrowIfNull(test);
+
+            // Setup.
+            var (preview, details) = BuildManifestDocumentsHelper(test.MajorVersion);
+            test.AlterDocuments(preview, details);
+
+            var chunkStore = new MemoryChunkStore();
+            var manifest = BuildNewManifestHelper(chunkStore);
+            AddRootFileToManifestHelper(manifest, "preview", await UploadStringFileHelper(preview.ToJsonString(), chunkStore));
+            if (details != preview)
+                AddFileToManifestHelper(manifest, "details", await UploadStringFileHelper(details.ToJsonString(), chunkStore));
+            var rootHash = (await manifest.GetReferenceAsync(new Hasher(), TestContext.Current.CancellationToken)).Hash;
+            VideoManifestService videoManifestService = new(new ChunkService());
+
+            // Action.
+            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(
+                rootHash,
+                chunkStore,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal(test.ExpectedErrors, publishedManifest.ValidationErrors);
+            Assert.Equal(test.ExpectedErrors.Any(), publishedManifest.Manifest is null);
+        }
+
         [Theory, MemberData(nameof(ParseManifestTests))]
         public async Task ParseManifestWithFileProviderAsync(ParseManifestTestElement test)
         {
@@ -880,6 +1031,43 @@ namespace Etherna.Sdk.Tools.Video.Services
             AddFileToManifestHelper(manifest, rootFileName, rootFileReference);
         }
 
+        /// <summary>
+        /// Build the preview and the details of a valid manifest, the same document for a v1 one
+        /// </summary>
+        private static (JsonObject Preview, JsonObject Details) BuildManifestDocumentsHelper(int majorVersion)
+        {
+            if (majorVersion == 1)
+            {
+                var document = JsonNode.Parse(
+                    $$"""
+                    {
+                        "v":"1.2","title":"Title","description":"Description","originalQuality":"720p","duration":42,"createdAt":1720111542000,
+                        "ownerAddress":"0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
+                        "sources":[{"quality":"720p","reference":"{{SwarmReference.PlainZero}}","size":1234}]
+                    }
+                    """)!.AsObject();
+                return (document, document);
+            }
+
+            return (
+                JsonNode.Parse(
+                    $$"""
+                    {
+                        "v":"{{majorVersion}}.0","title":"Title","duration":42,"createdAt":1720111542,
+                        "ownerAddress":"0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
+                        "thumbnail":{"aspectRatio":1.5,"blurhash":"blurhash","sources":[{"type":"png","width":720,"path":"thumb/720.png"}]}
+                    }
+                    """)!.AsObject(),
+                JsonNode.Parse(
+                    """
+                    {
+                        "description":"Description","aspectRatio":1.5,
+                        "captions":[{"label":"English","lang":"en","path":"captions/en.vtt"}],
+                        "sources":[{"type":"mp4","quality":"720p","path":"sources/mp4/720p.mp4","size":1234}]
+                    }
+                    """)!.AsObject());
+        }
+
         private static WritableMantarayManifest BuildNewManifestHelper(IChunkStore chunkStore)
         {
             var manifest = new WritableMantarayManifest(
@@ -913,7 +1101,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         private static VideoManifest BuildVideoManifestHelper() =>
-            new(aspectRatio: 0.123f,
+            VideoManifest.BuildManifestV3(
+                aspectRatio: 0.123f,
                 createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
                 description: "My description",
                 duration: TimeSpan.FromSeconds(42),

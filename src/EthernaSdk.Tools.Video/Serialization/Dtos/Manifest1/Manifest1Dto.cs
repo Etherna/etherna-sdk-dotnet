@@ -14,10 +14,8 @@
 
 using Etherna.Sdk.Tools.Video.Models;
 using Etherna.SwarmSdk.Models;
-using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -31,9 +29,6 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1
         public const int DescriptionMaxLength = 5000;
         public const int PersonalDataMaxLength = 200;
         public const int TitleMaxLength = 200;
-
-        // Fields.
-        private string? _personalData;
 
         // Constructors.
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
@@ -55,51 +50,26 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1
         public long? UpdatedAt { get; set; }
         
         //from v1.2
-        public string? PersonalData
-        {
-            get => _personalData;
-            set
-            {
-                if (value is not null && value.Length > PersonalDataMaxLength)
-                    throw new ArgumentOutOfRangeException(nameof(value));
-                _personalData = value;
-            }
-        }
+        public string? PersonalData { get; set; }
         public string V => "1.2";
 
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? ExtraElements { get; set; }
         
         // Methods.
+        /// <summary>
+        /// Get what is not valid in the entries of the document. The builder of the manifest verifies its values
+        /// </summary>
         [SuppressMessage("ReSharper", "ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract")]
         public ValidationError[] GetValidationErrors()
         {
             var errors = new List<ValidationError>();
             
-            if (Description is null)
-                errors.Add(new ValidationError(ValidationErrorType.MissingDescription));
-            else if (Description.Length > DescriptionMaxLength)
-                errors.Add(new ValidationError(ValidationErrorType.InvalidDescription, "Description is too long"));
-            
-            if (Duration == 0)
-                errors.Add(new ValidationError(ValidationErrorType.MissingDuration));
-            
-            if (Sources is null || !Sources.Any())
-                errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Missing sources"));
             foreach (var source in Sources ?? [])
                 errors.AddRange(source.GetValidationErrors());
 
             if (Thumbnail is not null)
                 errors.AddRange(Thumbnail.GetValidationErrors());
-            
-            if (string.IsNullOrWhiteSpace(Title))
-                errors.Add(new ValidationError(ValidationErrorType.MissingTitle));
-            else if (Title.Length > TitleMaxLength)
-                errors.Add(new ValidationError(ValidationErrorType.InvalidTitle, "Title is too long"));
-
-            if (PersonalData is not null &&
-                PersonalData.Length > PersonalDataMaxLength)
-                errors.Add(new ValidationError(ValidationErrorType.InvalidPersonalData, "Personal data is too long"));
             
             return errors.ToArray();
         }

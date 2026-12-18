@@ -186,7 +186,7 @@ namespace Etherna.Sdk.AotCompatibility
             {
                 var personalData = new VideoManifestPersonalData(
                     "probeClient", "1.0", "probeSource", "probeVideo", "probeChannel", "probePlaylist");
-                VideoManifest BuildManifest(SwarmReference? contentReference) => new(
+                VideoManifest BuildManifest(SwarmReference? contentReference) => VideoManifest.BuildManifestV3(
                     1.78f,
                     new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
                     "probe description",

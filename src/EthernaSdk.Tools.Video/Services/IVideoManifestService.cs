@@ -39,6 +39,10 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The reference of the manifest</returns>
         /// <exception cref="System.InvalidOperationException">A file of the manifest has no swarm reference</exception>
+        /// <exception cref="VideoManifestValidationException">
+        /// The manifest was read from an earlier schema version, and breaks the rules of the one it is written with.
+        /// Nothing is written.
+        /// </exception>
         Task<SwarmReference> CreateVideoManifestChunksAsync(
             VideoManifest manifest,
             string chunksDirectory,

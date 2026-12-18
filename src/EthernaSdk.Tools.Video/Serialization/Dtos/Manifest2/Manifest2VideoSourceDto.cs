@@ -55,6 +55,9 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2
 
             if (string.IsNullOrWhiteSpace(Type))
                 errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source has empty type"));
+            else if (!Enum.TryParse<VideoType>(Type, true, out var videoType) ||
+                     !Enum.IsDefined(videoType))
+                errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source has unknown type"));
 
             return errors.ToArray();
         }

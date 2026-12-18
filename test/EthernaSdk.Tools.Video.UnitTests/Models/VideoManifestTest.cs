@@ -23,6 +23,14 @@ namespace Etherna.Sdk.Tools.Video.Models
     public class VideoManifestTest
     {
         // Classes.
+        public class RefusedManifestTestElement(
+            Func<VideoManifest> buildManifest,
+            params ValidationError[] expectedErrors)
+        {
+            public Func<VideoManifest> BuildManifest { get; } = buildManifest;
+            public IEnumerable<ValidationError> ExpectedErrors { get; } = expectedErrors;
+        }
+
         public class SerializeManifestTestElement(
             VideoManifest manifest,
             string expectedPreviewResult,
@@ -34,13 +42,72 @@ namespace Etherna.Sdk.Tools.Video.Models
         }
         
         // Data.
+        public static IEnumerable<object[]> RefusedManifestTests
+        {
+            get
+            {
+                var hlsSource = new VideoManifestVideoSource(
+                    "master.m3u8",
+                    VideoType.Hls,
+                    null,
+                    1234,
+                    [new("720p/playlist.m3u8", "720p", null, 1234)],
+                    [],
+                    [],
+                    SwarmReference.PlainZero);
+                var tests = new List<RefusedManifestTestElement>
+                {
+                    //texts
+                    new(() => BuildManifestWithValues(title: ""),
+                        new ValidationError(ValidationErrorType.MissingTitle)),
+                    new(() => BuildManifestWithValues(title: new string('t', VideoManifest.TitleMaxLength + 1)),
+                        new ValidationError(ValidationErrorType.InvalidTitle, "Title is too long: 201 characters, the limit is 200")),
+                    new(() => BuildManifestWithValues(description: null!),
+                        new ValidationError(ValidationErrorType.MissingDescription)),
+                    new(() => BuildManifestWithValues(description: new string('d', VideoManifest.DescriptionMaxLength + 1)),
+                        new ValidationError(ValidationErrorType.InvalidDescription, "Description is too long: 5001 characters, the limit is 5000")),
+                    new(() => BuildManifestWithValues(personalData: new string('p', VideoManifest.PersonalDataMaxLength + 1)),
+                        new ValidationError(ValidationErrorType.InvalidPersonalData, "Personal data is too long: 201 characters, the limit is 200")),
+
+                    //other values. The duration and the creation date are declared in seconds
+                    new(() => BuildManifestWithValues(aspectRatio: 0),
+                        new ValidationError(ValidationErrorType.InvalidAspectRatio)),
+                    new(() => BuildManifestWithValues(createdAt: DateTimeOffset.UnixEpoch.AddMilliseconds(999)),
+                        new ValidationError(ValidationErrorType.MissingManifestCreationTime)),
+                    new(() => BuildManifestWithValues(duration: TimeSpan.FromMilliseconds(999)),
+                        new ValidationError(ValidationErrorType.MissingDuration)),
+
+                    //entries
+                    new(() => BuildManifestWithValues(videoSources: []),
+                        new ValidationError(ValidationErrorType.InvalidVideoSource, "Missing sources")),
+                    new(() => BuildManifestWithValues(videoSources: [hlsSource, hlsSource]),
+                        new ValidationError(ValidationErrorType.InvalidVideoSource, "More than one Hls video source")),
+                    new(() => BuildManifestWithValues(videoSources: [new VideoManifestVideoSource("master.m3u8", VideoType.Hls, null, 1234, [], [], [], SwarmReference.PlainZero)]),
+                        new ValidationError(ValidationErrorType.InvalidVideoSource, "Hls video source has no variants")),
+                    new(() => BuildManifestWithValues(thumbnail: new VideoManifestImage(1.5f, "blurhash", [])),
+                        new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has missing sources")),
+
+                    //every value that breaks a rule is reported, not only the first one
+                    new(() => BuildManifestWithValues(
+                            description: new string('d', 6000),
+                            personalData: new string('p', 250),
+                            title: new string('t', 300)),
+                        new ValidationError(ValidationErrorType.InvalidTitle, "Title is too long: 300 characters, the limit is 200"),
+                        new ValidationError(ValidationErrorType.InvalidDescription, "Description is too long: 6000 characters, the limit is 5000"),
+                        new ValidationError(ValidationErrorType.InvalidPersonalData, "Personal data is too long: 250 characters, the limit is 200"))
+                };
+
+                return tests.Select(t => new object[] { t });
+            }
+        }
+
         public static IEnumerable<object[]> SerializeManifestTests
         {
             get
             {
                 var tests = new List<SerializeManifestTestElement>
                 {
-                    new(new VideoManifest(
+                    new(VideoManifest.BuildManifestV3(
                             aspectRatio: 0.123f,
                             createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
                             description: "My description",
@@ -96,7 +163,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                         """{"v":"3.0","title":"I\u0027m a title","createdAt":1720111542,"updatedAt":1720785668,"ownerAddress":"0x7cd4878E21D9Ce3da6611Ae27A1b73827AF81374","duration":42,"thumbnail":{"aspectRatio":0.123,"blurhash":"UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay","sources":[{"width":720,"type":"png","path":"thumb/720.png"}]},"nsfw":true}""",
                         //the Hls source lists its variants, with their codecs when it knows them, and its audio renditions
                         """{"description":"My description","aspectRatio":0.123,"personalData":"my personal data","sources":[{"type":"hls","path":"sources/hls/master.m3u8","size":45678,"variants":[{"path":"sources/hls/720p/playlist.m3u8","quality":"720p","codecs":"av01.0.05M.08,mp4a.40.2","size":30000},{"path":"sources/hls/360p/playlist.m3u8","quality":"360p","size":12000}],"audio":[{"path":"sources/hls/audio/playlist.m3u8","size":3000}]}],"captions":[{"label":"eng","lang":"en-uk","path":"captions/0.ts"}]}"""),
-                    new(new VideoManifest(
+                    new(VideoManifest.BuildManifestV3(
                             aspectRatio: 1.7777778f,
                             createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
                             description: "My description",
@@ -139,6 +206,19 @@ namespace Etherna.Sdk.Tools.Video.Models
         }
         
         // Tests.
+        [Theory, MemberData(nameof(RefusedManifestTests))]
+        public void BuildManifestV3_RefusesTheValuesItsReadersRefuse(RefusedManifestTestElement test)
+        {
+            ArgumentNullException.ThrowIfNull(test);
+
+            // Action.
+            var exception = Assert.Throws<VideoManifestValidationException>(test.BuildManifest);
+
+            // Assert.
+            Assert.Equal(test.ExpectedErrors, exception.ValidationErrors);
+            Assert.All(test.ExpectedErrors, e => Assert.Contains(e.ErrorMessage, exception.Message, StringComparison.Ordinal));
+        }
+
         [Fact]
         public void EqualInstancesHaveEqualHashCodes()
         {
@@ -175,7 +255,8 @@ namespace Etherna.Sdk.Tools.Video.Models
 
         // Helpers.
         private static VideoManifest BuildManifest(bool isNsfw = false) =>
-            new(aspectRatio: 1.5f,
+            VideoManifest.BuildManifestV3(
+                aspectRatio: 1.5f,
                 createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
                 description: "My description",
                 duration: TimeSpan.FromSeconds(42),
@@ -201,5 +282,31 @@ namespace Etherna.Sdk.Tools.Video.Models
                     sources: [new VideoManifestImageSource("720.png", ImageType.Png, 720, SwarmReference.PlainZero)]),
                 captionSources: [new VideoManifestCaptionSource("English", "en", "en.vtt", SwarmReference.PlainZero)],
                 updatedAt: new DateTimeOffset(2024, 07, 12, 12, 01, 08, TimeSpan.Zero));
+
+        /// <summary>
+        /// Build a valid manifest of an Mp4 video, but for the given values
+        /// </summary>
+        private static VideoManifest BuildManifestWithValues(
+            float aspectRatio = 1.5f,
+            DateTimeOffset? createdAt = null,
+            string description = "My description",
+            TimeSpan? duration = null,
+            string? personalData = null,
+            VideoManifestImage? thumbnail = null,
+            string title = "I'm a title",
+            VideoManifestVideoSource[]? videoSources = null) =>
+            VideoManifest.BuildManifestV3(
+                aspectRatio: aspectRatio,
+                createdAt: createdAt ?? new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
+                description: description,
+                duration: duration ?? TimeSpan.FromSeconds(42),
+                isNsfw: false,
+                title: title,
+                ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
+                personalData: personalData,
+                videoSources: videoSources ??
+                    [new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], [], [], SwarmReference.PlainZero)],
+                thumbnail: thumbnail,
+                captionSources: []);
     }
 }
