@@ -16,10 +16,12 @@ using Etherna.Sdk.Tools.UniversalFiles;
 using Etherna.Sdk.Tools.UniversalFiles.Extensions;
 using Etherna.Sdk.Tools.Video.Models;
 using Etherna.Sdk.Tools.Video.Serialization;
+using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -29,6 +31,13 @@ namespace Etherna.Sdk.Tools.Video.Services
         IUFileProvider uFileProvider)
         : IHlsService
     {
+        // Consts.
+        /// <summary>
+        /// How many files of a playlist are read at the same time: an online video, or one on Swarm, has thousands of
+        /// them, and each one waits for an answer
+        /// </summary>
+        public const int MaxConcurrentReads = 16;
+
         // Methods.
         public async Task<HlsVideoEncoding> ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
             TimeSpan duration,
@@ -44,6 +53,12 @@ namespace Etherna.Sdk.Tools.Video.Services
             // Get master playlist directory.
             var masterFileDirectory = GetPlaylistDirectory(masterFile.UUri);
 
+            // Read the files of the whole video with one manifest.
+            var manifest = await BuildManifestAsync(
+                masterSwarmAddress,
+                chunkStore,
+                cancellationToken).ConfigureAwait(false);
+
             // Build video variants from streams on master playlist.
             List<HlsVideoVariant> variants = [];
             for (var i = 0; i < masterPlaylist.Streams.Count; i++)
@@ -56,23 +71,23 @@ namespace Etherna.Sdk.Tools.Video.Services
 
                 // Build stream playlist file.
                 var streamSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, stream.Uri);
-                var streamPlaylistFile = await uFileProvider.BuildFileAsync(
+                var streamPlaylistFile = await BuildFileAsync(
                     CombinePlaylistUri(masterFileDirectory, stream.Uri),
                     streamSwarmAddress,
-                    chunkStore,
+                    manifest,
                     cancellationToken).ConfigureAwait(false);
                 
                 // Parse stream playlist.
-                var variant = await ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+                variants.Add(new HlsVideoVariant(
                     streamPlaylistFile,
-                    streamSwarmAddress,
+                    await BuildMediaFilesAsync(
+                        streamPlaylistFile,
+                        streamSwarmAddress,
+                        manifest,
+                        cancellationToken).ConfigureAwait(false),
                     height,
                     width,
-                    stream.Codecs,
-                    chunkStore,
-                    cancellationToken).ConfigureAwait(false);
-                
-                variants.Add(variant);
+                    stream.Codecs));
             }
 
             // Build audio renditions from renditions on master playlist.
@@ -94,17 +109,17 @@ namespace Etherna.Sdk.Tools.Video.Services
 
                 // Build rendition playlist file, and the files it lists.
                 var renditionSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, rendition.Uri);
-                var renditionPlaylistFile = await uFileProvider.BuildFileAsync(
+                var renditionPlaylistFile = await BuildFileAsync(
                     CombinePlaylistUri(masterFileDirectory, rendition.Uri),
                     renditionSwarmAddress,
-                    chunkStore,
+                    manifest,
                     cancellationToken).ConfigureAwait(false);
                 audioRenditions.Add(new HlsAudioRendition(
                     renditionPlaylistFile,
                     await BuildMediaFilesAsync(
                         renditionPlaylistFile,
                         renditionSwarmAddress,
-                        chunkStore,
+                        manifest,
                         cancellationToken).ConfigureAwait(false)));
             }
 
@@ -132,7 +147,10 @@ namespace Etherna.Sdk.Tools.Video.Services
                 await BuildMediaFilesAsync(
                     streamPlaylistFile,
                     streamPlaylistSwarmAddress,
-                    chunkStore,
+                    await BuildManifestAsync(
+                        streamPlaylistSwarmAddress,
+                        chunkStore,
+                        cancellationToken).ConfigureAwait(false),
                     cancellationToken).ConfigureAwait(false),
                 height,
                 width,
@@ -154,13 +172,37 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         // Helpers.
+        private Task<FileBase> BuildFileAsync(
+            UUri uuri,
+            SwarmAddress? swarmAddress,
+            ReferencedMantarayManifest? manifest,
+            CancellationToken cancellationToken) =>
+            swarmAddress is null || manifest is null ?
+                uFileProvider.BuildFileAsync(uuri, cancellationToken) :
+                uFileProvider.BuildFileAsync(uuri, swarmAddress.Value.Path, manifest, cancellationToken);
+
+        /// <summary>
+        /// The manifest with the files of a playlist, which are all in the one of the playlist: it keeps the nodes that
+        /// it reads, so the files read together ask each one once. Null for a playlist that isn't on Swarm
+        /// </summary>
+        private static async Task<ReferencedMantarayManifest?> BuildManifestAsync(
+            SwarmAddress? playlistSwarmAddress,
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken) =>
+            playlistSwarmAddress is null ?
+                null :
+                await ReferencedMantarayManifest.BuildNewAsync(
+                    playlistSwarmAddress.Value.Reference,
+                    chunkStore,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+
         /// <summary>
         /// Build the files a media playlist lists: its media initialization sections and its segments, in its order
         /// </summary>
         private async Task<FileBase[]> BuildMediaFilesAsync(
             FileBase playlistFile,
             SwarmAddress? playlistSwarmAddress,
-            IReadOnlyChunkStore chunkStore,
+            ReferencedMantarayManifest? manifest,
             CancellationToken cancellationToken)
         {
             var playlistDirectory = GetPlaylistDirectory(playlistFile.UUri);
@@ -169,14 +211,21 @@ namespace Etherna.Sdk.Tools.Video.Services
             if (!hasSegments)
                 throw new InvalidOperationException("The media playlist lists no segment");
 
-            List<FileBase> files = [];
-            foreach (var fileUri in fileUris)
-                files.Add(await uFileProvider.BuildFileAsync(
-                    CombinePlaylistUri(playlistDirectory, fileUri),
-                    CombinePlaylistAddress(playlistSwarmAddress, fileUri),
-                    chunkStore,
-                    cancellationToken).ConfigureAwait(false));
-            return files.ToArray();
+            //the first file that can't be read stops the reading of the others
+            var files = new FileBase[fileUris.Count];
+            await Parallel.ForEachAsync(
+                Enumerable.Range(0, fileUris.Count),
+                new ParallelOptions
+                {
+                    CancellationToken = cancellationToken,
+                    MaxDegreeOfParallelism = MaxConcurrentReads
+                },
+                async (i, fileCancellationToken) => files[i] = await BuildFileAsync(
+                    CombinePlaylistUri(playlistDirectory, fileUris[i]),
+                    CombinePlaylistAddress(playlistSwarmAddress, fileUris[i]),
+                    manifest,
+                    fileCancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+            return files;
         }
 
         // The uris in a playlist are relative to the playlist (RFC 8216, 4.1): a relative one is appended to the

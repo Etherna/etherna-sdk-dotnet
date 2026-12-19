@@ -1018,6 +1018,36 @@ namespace Etherna.Sdk.Tools.Video.Services
                 GetEncodingFilesHelper(encoding).Select(f => f.UUri));
         }
 
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsEachNodeOfASwarmManifestOnce()
+        {
+            // Setup.
+            var (swarmClient, masterFile, masterAddress, segmentNames) = await SetupSwarmVideoHelper(50, "master.m3u8");
+            var hlsService = new HlsService(BuildSwarmUFileProviderHelper(swarmClient));
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(
+                masterFile,
+                TestContext.Current.CancellationToken);
+
+            // Action.
+            var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
+                TimeSpan.FromSeconds(300),
+                masterFile,
+                masterAddress,
+                masterPlaylist!,
+                new SwarmClientChunkStore(swarmClient),
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            //its streams are in the same manifest
+            Assert.Equal((segmentNames.Length + 1) * 2, GetEncodingFilesHelper(encoding).Count());
+            var requestedChunks = Mock.Get(swarmClient).Invocations
+                .Where(i => i.Method.Name == nameof(ISwarmClient.GetChunkAsync))
+                .Select(i => (SwarmHash)i.Arguments[0]!)
+                .ToArray();
+            Assert.NotEmpty(requestedChunks);
+            Assert.Equal(requestedChunks.Distinct().Count(), requestedChunks.Length);
+        }
+
         [Theory]
         [InlineData("fmp4")]
         [InlineData("fmp4-shared-audio")]
@@ -1168,6 +1198,119 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Fact]
+        public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_ReadsEachNodeOfASwarmManifestOnce()
+        {
+            // Setup.
+            var (swarmClient, playlistFile, playlistAddress, segmentNames) = await SetupSwarmVideoHelper(100);
+            var chunkStore = new SwarmClientChunkStore(swarmClient);
+
+            // Action.
+            var variant = await new HlsService(BuildSwarmUFileProviderHelper(swarmClient))
+                .ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+                    playlistFile,
+                    playlistAddress,
+                    720,
+                    1280,
+                    null,
+                    chunkStore,
+                    TestContext.Current.CancellationToken);
+
+            // Assert.
+            //the files are in the order of the playlist, with one request for the size of each one
+            Assert.Equal(segmentNames, variant.MediaFiles.Select(f => f.FileName));
+            var requestedChunks = Mock.Get(swarmClient).Invocations
+                .Where(i => i.Method.Name == nameof(ISwarmClient.GetChunkAsync))
+                .Select(i => (SwarmHash)i.Arguments[0]!)
+                .ToArray();
+            Assert.InRange(requestedChunks.Length, segmentNames.Length, segmentNames.Length * 2);
+            Assert.Equal(requestedChunks.Distinct().Count(), requestedChunks.Length);
+            Assert.Equal(
+                segmentNames.Length,
+                Mock.Get(swarmClient).Invocations.Count(i => i.Method.Name == nameof(ISwarmClient.TryGetFileHeadersAsync)));
+        }
+
+        [Fact]
+        public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_ReadsMoreFilesAtATimeUpToALimit()
+        {
+            // Setup.
+            //the node answers the sizes when as many as the limit are asked together, after a while in which no other one
+            //has to come, and the last one first
+            var (swarmClient, playlistFile, playlistAddress, segmentNames) = await SetupSwarmVideoHelper(
+                HlsService.MaxConcurrentReads * 2);
+            List<TaskCompletionSource> pendingRequests = [];
+            var maxPendingRequests = 0;
+            SetupFileHeadersHelper(swarmClient, async _ =>
+            {
+                var request = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                bool isLimitReached;
+                lock (pendingRequests)
+                {
+                    pendingRequests.Add(request);
+                    maxPendingRequests = Math.Max(maxPendingRequests, pendingRequests.Count);
+                    isLimitReached = pendingRequests.Count == HlsService.MaxConcurrentReads;
+                }
+                if (isLimitReached)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(200));
+                    TaskCompletionSource[] answeredRequests;
+                    lock (pendingRequests)
+                    {
+                        answeredRequests = pendingRequests.AsEnumerable().Reverse().ToArray();
+                        pendingRequests.Clear();
+                    }
+                    foreach (var answeredRequest in answeredRequests)
+                        answeredRequest.SetResult();
+                }
+                await request.Task.WaitAsync(TimeSpan.FromSeconds(30)); //never answered by a reading with less files
+                return 1;
+            });
+
+            // Action.
+            var variant = await new HlsService(BuildSwarmUFileProviderHelper(swarmClient))
+                .ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+                    playlistFile,
+                    playlistAddress,
+                    720,
+                    1280,
+                    null,
+                    new SwarmClientChunkStore(swarmClient),
+                    TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal(HlsService.MaxConcurrentReads, maxPendingRequests);
+            Assert.Equal(segmentNames, variant.MediaFiles.Select(f => f.FileName));
+        }
+
+        [Fact]
+        public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_StopsAtTheFirstFileThatCanNotBeRead()
+        {
+            // Setup.
+            var (swarmClient, playlistFile, playlistAddress, _) = await SetupSwarmVideoHelper(200);
+            var requests = 0;
+            SetupFileHeadersHelper(swarmClient, _ =>
+            {
+                Interlocked.Increment(ref requests);
+                throw new HttpRequestException("the node is down");
+            });
+
+            // Action.
+            var exception = await Assert.ThrowsAsync<HttpRequestException>(
+                () => new HlsService(BuildSwarmUFileProviderHelper(swarmClient))
+                    .ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+                        playlistFile,
+                        playlistAddress,
+                        720,
+                        1280,
+                        null,
+                        new SwarmClientChunkStore(swarmClient),
+                        TestContext.Current.CancellationToken));
+
+            // Assert.
+            Assert.Equal("the node is down", exception.Message);
+            Assert.InRange(requests, 1, HlsService.MaxConcurrentReads);
+        }
+
+        [Fact]
         public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_StopsWhenCanceled()
         {
             // Setup.
@@ -1287,6 +1430,12 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         // Helpers.
+        private static async Task<SwarmResponseHeaders?> BuildFileHeadersHelper(Task<long> length) =>
+            new(new Dictionary<string, IEnumerable<string>>
+            {
+                ["Content-Length"] = [(await length).ToString(CultureInfo.InvariantCulture)]
+            });
+
         private static IHttpClientFactory BuildHttpClientFactoryHelper(IReadOnlyDictionary<string, string> files)
         {
             var httpClientFactoryMock = new Mock<IHttpClientFactory>();
@@ -1376,6 +1525,54 @@ namespace Etherna.Sdk.Tools.Video.Services
                 null,
                 masterPlaylist,
                 new MemoryChunkStore());
+        }
+
+        private static UFileProvider BuildSwarmUFileProviderHelper(ISwarmClient swarmClient) =>
+            new UFileProvider(new Mock<IHttpClientFactory>().Object).UseSwarmUFiles(swarmClient);
+
+        private static void SetupFileHeadersHelper(ISwarmClient swarmClient, Func<SwarmAddress, Task<long>> getLengthAsync) =>
+            Mock.Get(swarmClient).Setup(c => c.TryGetFileHeadersAsync(
+                    It.IsAny<SwarmAddress>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<RedundancyLevel?>(),
+                    It.IsAny<RedundancyStrategy?>(),
+                    It.IsAny<bool?>(),
+                    It.IsAny<bool?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns(new InvocationFunc(invocation =>
+                    BuildFileHeadersHelper(getLengthAsync((SwarmAddress)invocation.Arguments[0]!))));
+
+        /// <summary>
+        /// Put a video with two streams of some segments on Swarm, and forget the requests made to read its playlists
+        /// </summary>
+        private static async Task<(ISwarmClient SwarmClient, FileBase PlaylistFile, SwarmAddress PlaylistAddress, string[] SegmentNames)>
+            SetupSwarmVideoHelper(int segmentsCount, string playlistPath = "720p/playlist.m3u8")
+        {
+            var segmentNames = Enumerable.Range(0, segmentsCount).Select(i => $"segment{i}.ts").ToArray();
+            var chunkStore = new MemoryChunkStore();
+            var files = new[] { "360p", "720p" }
+                .SelectMany(stream => segmentNames.Select(name => (Path: $"{stream}/{name}", Content: name))
+                    .Append((
+                        Path: $"{stream}/playlist.m3u8",
+                        Content: $"#EXTM3U\n{string.Concat(segmentNames.Select(name => $"#EXTINF:6,\n{name}\n"))}#EXT-X-ENDLIST\n")))
+                .Append((Path: "master.m3u8", Content: MasterPlaylistText))
+                .Select((f, i) => (
+                    f.Path,
+                    f.Content,
+                    Reference: SwarmReference.FromString((i + 1).ToString("x64", CultureInfo.InvariantCulture))))
+                .ToArray();
+            var rootReference = await UploadManifestHelper(chunkStore, files.Select(f => (f.Path, f.Reference)));
+            var swarmClient = BuildSwarmClientHelper(
+                chunkStore,
+                files.ToDictionary(f => new SwarmAddress(rootReference, f.Path), f => f.Content));
+            var playlistAddress = new SwarmAddress(rootReference, playlistPath);
+            var playlistFile = await BuildSwarmUFileProviderHelper(swarmClient).BuildSwarmFileAsync(playlistAddress);
+            Mock.Get(swarmClient).Invocations.Clear();
+
+            return (swarmClient, playlistFile, playlistAddress, segmentNames);
         }
 
         private static async Task<SwarmReference> UploadManifestHelper(

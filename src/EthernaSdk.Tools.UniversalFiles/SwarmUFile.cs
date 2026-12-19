@@ -40,30 +40,56 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
         // Static methods.
         /// <summary>
-        /// Resolve an address to the file that the node gives there, whose content and size are read from it: as a
-        /// browser finds it, with the index document of a directory, also the root one of a reference without a path.
+        /// Resolve a path of a manifest to the file that the node gives there, whose content and size are read from it:
+        /// as a browser finds it, with the index document of a directory, also the root one of a reference without a
+        /// path.
         /// </summary>
-        /// <param name="address">The address of the file</param>
-        /// <param name="chunkStore">The chunk store with the manifest</param>
+        /// <param name="path">The path of the file in its manifest</param>
+        /// <param name="manifest">The manifest</param>
         /// <param name="cancellationToken">The cancellation token</param>
         /// <returns>The reference and the metadata of the file</returns>
-        /// <exception cref="KeyNotFoundException">The manifest has no file at the address</exception>
+        /// <exception cref="KeyNotFoundException">The manifest has no file at the path</exception>
         internal static async Task<MantarayResourceInfo> ResolveResourceInfoAsync(
-            SwarmAddress address,
-            IReadOnlyChunkStore chunkStore,
+            string path,
+            ReferencedMantarayManifest manifest,
             CancellationToken cancellationToken)
         {
             //a client follows the redirect of the node to a directory: here it is resolved in one call
-            var resolution = await SwarmAddressResolver.ResolveResourceInfoAsync(
-                address,
-                chunkStore,
+            var resolution = await manifest.GetResourceInfoAsync(
+                path,
                 new ManifestPathResolver(resolveMetadataDocuments: true, redirectToDirectory: true),
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+                cancellationToken).ConfigureAwait(false);
 
             //the node gives the error document in place of a file that it doesn't find
             return resolution.IsFromErrorDoc ?
-                throw new KeyNotFoundException($"Can't find a Swarm file at {address}") :
+                throw new KeyNotFoundException($"Can't find a file at '{path}' in manifest {manifest.RootNode.Reference}") :
                 resolution.Result;
+        }
+
+        // Methods.
+        /// <summary>
+        /// Try to get the name of the file from its manifest, already open: the nodes that the manifest has read are not
+        /// asked again, so the names of many files of the same manifest cost each node once.
+        /// </summary>
+        /// <param name="manifest">The manifest at the reference of the file address</param>
+        /// <param name="cancellationToken">The cancellation token</param>
+        /// <returns>The name of the file, null when the manifest gives none</returns>
+        /// <exception cref="ArgumentException">The manifest is not the one of the file</exception>
+        /// <exception cref="KeyNotFoundException">The manifest has no file at the path of the address</exception>
+        public Task<string?> TryGetFileNameAsync(
+            ReferencedMantarayManifest manifest,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(manifest);
+
+            //in another manifest the same path can be of another file
+            var address = SwarmAddress.FromString(FileUri.ToAbsoluteUri().OriginalUri);
+            if (manifest.RootNode.Reference != address.Reference)
+                throw new ArgumentException(
+                    $"The manifest {manifest.RootNode.Reference} is not the one of the file at {address}",
+                    nameof(manifest));
+
+            return TryGetFileNameAsync(address.Path, manifest, cancellationToken);
         }
 
         // Protected methods.
@@ -158,11 +184,22 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
 
-            var resourceInfo = await ResolveResourceInfoAsync(
-                SwarmAddress.FromString(absoluteUri.OriginalUri),
-                new SwarmClientChunkStore(swarmClient),
+            var address = SwarmAddress.FromString(absoluteUri.OriginalUri);
+            return await TryGetFileNameAsync(
+                address.Path,
+                await ReferencedMantarayManifest.BuildNewAsync(
+                    address.Reference,
+                    new SwarmClientChunkStore(swarmClient),
+                    cancellationToken: cancellationToken).ConfigureAwait(false),
                 cancellationToken).ConfigureAwait(false);
-            return resourceInfo.Metadata.GetValueOrDefault(ManifestEntry.FilenameKey);
         }
+
+        // Helpers.
+        private static async Task<string?> TryGetFileNameAsync(
+            string path,
+            ReferencedMantarayManifest manifest,
+            CancellationToken cancellationToken) =>
+            (await ResolveResourceInfoAsync(path, manifest, cancellationToken).ConfigureAwait(false))
+            .Metadata.GetValueOrDefault(ManifestEntry.FilenameKey);
     }
 }
