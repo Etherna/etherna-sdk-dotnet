@@ -26,6 +26,10 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 {
     public class UFileProvider : IUFileProvider
     {
+        // Consts.
+        private const int CopyBufferSize = 80 * 1024;
+        internal const string PartialFileExtension = ".ufile-partial"; //of no other program, whose files are not overwritten
+
         // Fields.
         private readonly Dictionary<Type, Func<UUri, UFile>> uFileBuilders = new(); //<typeof(UUri), UFile builder>
 
@@ -64,6 +68,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             UUriKind allowedUriKinds = UUriKind.All,
             string? baseDirectory = null,
             BasicUUri? outputUUri = null,
+            IProgress<long>? progress = null,
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(inputUFile);
@@ -88,8 +93,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 {
                     // The copy is named after the file, in a directory of its own. The name comes from whoever
                     // published the file, as the metadata of a Swarm file: the characters this system refuses in a
-                    // file name are replaced, and a name that would be the directory itself gives a temporary file
-                    // instead.
+                    // file name are replaced, and so is a name that would be the directory itself.
                     var fileName = await inputUFile.TryGetFileNameAsync(
                         allowedUriKinds,
                         baseDirectory,
@@ -97,28 +101,50 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                     if (fileName is not null)
                         fileName = string.Join('_', fileName.Split(Path.GetInvalidFileNameChars()));
                     if (fileName is null or "" or "." or "..")
-                        outputUUri = new BasicUUri(Path.GetTempFileName(), UUriKind.LocalAbsolute);
-                    else
-                    {
-                        tmpDirectory = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString()));
-                        outputUUri = new BasicUUri(Path.Join(tmpDirectory.FullName, fileName), UUriKind.LocalAbsolute);
-                    }
+                        fileName = Path.GetRandomFileName();
+                    tmpDirectory = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString()));
+                    outputUUri = new BasicUUri(Path.Join(tmpDirectory.FullName, fileName), UUriKind.LocalAbsolute);
                 }
 
-                // A copy that fails, or is canceled, leaves nothing behind: neither the partial file, nor the
-                // temporary directory made for it.
+                // The copy takes its name in one move, once it is complete: a process that ends halfway never leaves a
+                // part of the file with the name of the whole one, and a file that was there is replaced only then.
+                // The name of a partial copy is always the same, so the next copy writes over the one left behind.
                 var outputFilePath = outputUUri.ToAbsoluteUri().OriginalUri;
-                var outputFileStream = new FileStream(outputFilePath, FileMode.Create);
+                var partialFilePath = tmpDirectory is null ?
+                    outputFilePath + PartialFileExtension :
+                    Path.Join(tmpDirectory.FullName, PartialFileExtension); //the name of the file can have no place for it
+                var outputFileStream = new FileStream(
+                    partialFilePath,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 0); //the copy has its own
                 try
                 {
                     await using (outputFileStream.ConfigureAwait(false))
                     {
-                        await inputFileStream.CopyToAsync(outputFileStream, cancellationToken).ConfigureAwait(false);
+                        var buffer = new byte[CopyBufferSize];
+                        var copiedByteSize = 0L;
+                        int readByteSize;
+                        while ((readByteSize = await inputFileStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
+                        {
+                            await outputFileStream.WriteAsync(
+                                buffer.AsMemory(0, readByteSize),
+                                cancellationToken).ConfigureAwait(false);
+                            copiedByteSize += readByteSize;
+                            progress?.Report(copiedByteSize);
+                        }
+
+                        //a power cut can leave the new name on the disk, and not the content that is still in memory
+                        RandomAccess.FlushToDisk(outputFileStream.SafeFileHandle);
                     }
+                    File.Move(partialFilePath, outputFilePath, true);
                 }
                 catch
                 {
-                    File.Delete(outputFilePath);
+                    // A copy that fails, or is canceled, leaves nothing behind: neither the partial file, nor the
+                    // temporary directory made for it.
+                    File.Delete(partialFilePath);
                     tmpDirectory?.Delete();
                     throw;
                 }

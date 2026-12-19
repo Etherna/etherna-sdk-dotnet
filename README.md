@@ -507,8 +507,11 @@ if (await localFile.ExistsAsync(allowedUriKinds: UUriKind.Local))
 var playlistUri = BasicUUri.Combine("https://example.com/videos/", "hls/master.m3u8");
 Console.WriteLine(playlistUri.OriginalUri);      // https://example.com/videos/hls/master.m3u8
 
-// Get any file as a local one: a file that is already local is returned as it is.
-var downloadedFile = await uFileProvider.ToLocalUFileAsync(swarmFile);
+// Get any file as a local one: a file that is already local is returned as it is. A copy is at its path
+// only once it is complete, so an interrupted one is never taken for the file.
+var downloadedFile = await uFileProvider.ToLocalUFileAsync(
+    swarmFile,
+    progress: new Progress<long>(copiedBytes => Console.WriteLine($"{copiedBytes} bytes")));
 
 // Build a file in one call, with its size and its name. A file on Swarm gets its reference too,
 // when a chunk store is given to resolve it: an upload then knows it as already there.
