@@ -261,6 +261,9 @@ namespace Etherna.Sdk.Tools.Video.Services
                     .Where(f => f.Uri.ToString().StartsWith("sources/hls/audio/", StringComparison.Ordinal))
                     .Select(f => (SwarmReference?)f.File.SwarmReference),
                 files.Select(f => f.SwarmReference));
+            Assert.All(
+                encoding.Variants.Cast<HlsVideoVariant>(),
+                variant => Assert.Same(audioRendition, variant.AudioRendition));
 
             //and so the manifest is the same again, with the files of the audio rendition
             Assert.Equal(manifest, videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt, "personal data"));
@@ -617,6 +620,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                         [BuildOnlineFileHelper("https://example.com/videos/720p/0.ts", 3)],
                         720,
                         1280,
+                        null,
                         null)
                 ],
                 []));
@@ -827,7 +831,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                     ],
                     720,
                     1280,
-                    "avc1.64001f,mp4a.40.2"),
+                    "avc1.64001f,mp4a.40.2",
+                    null),
                 new(
                     await BuildEncodingFileHelper(Path.Combine("360p", "playlist.m3u8"), 10),
                     [
@@ -836,6 +841,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     ],
                     360,
                     640,
+                    null,
                     null)
             ];
 
@@ -1053,6 +1059,19 @@ namespace Etherna.Sdk.Tools.Video.Services
                 ("360p-avc1", 360, 640, "avc1.64001e,mp4a.40.2", 1)
             ];
 
+            var audioRendition = hasSharedAudio ?
+                new HlsAudioRendition(
+                    await PublishSourceFileHelper(
+                        Path.Combine("video", "audio", "playlist.m3u8"),
+                        "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:URI=\"init_3.mp4\"\n" +
+                        "#EXTINF:4.0,\n0.m4s\n#EXTINF:2.0,\n1.m4s\n#EXT-X-ENDLIST\n"),
+                    [
+                        await PublishSourceFileHelper(Path.Combine("video", "audio", "init_3.mp4"), "initialization section of the audio"),
+                        await PublishSourceFileHelper(Path.Combine("video", "audio", "0.m4s"), "segment 0.m4s of the audio"),
+                        await PublishSourceFileHelper(Path.Combine("video", "audio", "1.m4s"), "segment 1.m4s of the audio")
+                    ]) :
+                null;
+
             List<HlsVideoVariant> variants = [];
             for (var i = 0; i < streams.Length; i++)
             {
@@ -1075,21 +1094,10 @@ namespace Etherna.Sdk.Tools.Video.Services
                     streamFiles.ToArray(),
                     height,
                     width,
-                    codecs));
+                    codecs,
+                    audioRendition));
             }
 
-            List<HlsAudioRendition> audioRenditions = [];
-            if (hasSharedAudio)
-                audioRenditions.Add(new HlsAudioRendition(
-                    await PublishSourceFileHelper(
-                        Path.Combine("video", "audio", "playlist.m3u8"),
-                        "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:URI=\"init_3.mp4\"\n" +
-                        "#EXTINF:4.0,\n0.m4s\n#EXTINF:2.0,\n1.m4s\n#EXT-X-ENDLIST\n"),
-                    [
-                        await PublishSourceFileHelper(Path.Combine("video", "audio", "init_3.mp4"), "initialization section of the audio"),
-                        await PublishSourceFileHelper(Path.Combine("video", "audio", "0.m4s"), "segment 0.m4s of the audio"),
-                        await PublishSourceFileHelper(Path.Combine("video", "audio", "1.m4s"), "segment 1.m4s of the audio")
-                    ]));
             var audioGroup = hasSharedAudio ? ",AUDIO=\"group_aac\"" : "";
 
             return await PublishEncodingHelper(new HlsVideoEncoding(
@@ -1104,7 +1112,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     string.Concat(streams.Select(s =>
                         $"#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION={s.Width}x{s.Height},CODECS=\"{s.Codecs}\"{audioGroup}\n{s.Name}/playlist.m3u8\n"))),
                 variants.ToArray(),
-                audioRenditions.ToArray()),
+                audioRendition is null ? [] : [audioRendition]),
                 asManifest2);
         }
 
@@ -1153,7 +1161,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                         ],
                         height,
                         width,
-                        codecs: null));
+                        codecs: null,
+                        audioRendition: null));
 
                 videoEncoding = new HlsVideoEncoding(
                     duration ?? TimeSpan.FromSeconds(12),

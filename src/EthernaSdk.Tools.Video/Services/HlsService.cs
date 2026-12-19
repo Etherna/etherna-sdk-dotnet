@@ -58,6 +58,41 @@ namespace Etherna.Sdk.Tools.Video.Services
                 chunkStore,
                 cancellationToken).ConfigureAwait(false);
 
+            // Build audio renditions from renditions on master playlist.
+            /* A rendition without uri has its media in the variant streams. The audio is the only media of a rendition
+             * that a video publishes: a rendition with a media of another type would be left out of it. A playlist
+             * that several groups share, as the same audio for the streams of two codecs, is one rendition. */
+            OrderedDictionary<string, HlsAudioRendition> audioRenditions = new(StringComparer.Ordinal); //by playlist uri
+            for (var i = 0; i < masterPlaylist.Renditions.Count; i++)
+            {
+                var rendition = masterPlaylist.Renditions[i];
+                if (rendition.Uri is null)
+                    continue;
+                if (rendition.Type != HlsRenditionType.Audio)
+                    throw new InvalidOperationException(
+                        $"The rendition {i + 1} of the master playlist has a playlist of type {rendition.Type}: only the audio ones are read");
+                if (audioRenditions.ContainsKey(rendition.Uri))
+                    continue;
+
+                // Build rendition playlist file, and the files it lists.
+                var renditionSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, rendition.Uri);
+                var renditionPlaylistFile = await BuildFileAsync(
+                    CombinePlaylistUri(masterFileDirectory, rendition.Uri),
+                    renditionSwarmAddress,
+                    manifest,
+                    cancellationToken).ConfigureAwait(false);
+                audioRenditions.Add(rendition.Uri, new HlsAudioRendition(
+                    renditionPlaylistFile,
+                    await BuildMediaFilesAsync(
+                        renditionPlaylistFile,
+                        renditionSwarmAddress,
+                        await ParseMediaPlaylistAsync(
+                            renditionPlaylistFile,
+                            cancellationToken).ConfigureAwait(false),
+                        manifest,
+                        cancellationToken).ConfigureAwait(false)));
+            }
+
             // Build video variants from streams on master playlist.
             //they are the same video, whose durations can differ by some frames
             var duration = TimeSpan.Zero;
@@ -69,6 +104,14 @@ namespace Etherna.Sdk.Tools.Video.Services
                 if (stream is not { Height: { } height, Width: { } width })
                     throw new InvalidOperationException(
                         $"The stream {i + 1} of the master playlist declares no resolution: it is not a video variant");
+
+                // Find its audio rendition.
+                //the ones of its group are alternatives: a player starts from the default one, or from the first when
+                //none is. One without a playlist is the audio inside the stream
+                var audioGroup = masterPlaylist.Renditions
+                    .Where(r => r.Type == HlsRenditionType.Audio && r.GroupId == stream.AudioGroupId)
+                    .ToArray();
+                var audioRenditionUri = (audioGroup.FirstOrDefault(r => r.IsDefault) ?? audioGroup.FirstOrDefault())?.Uri;
 
                 // Build stream playlist file.
                 var streamSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, stream.Uri);
@@ -93,43 +136,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                         cancellationToken).ConfigureAwait(false),
                     height,
                     width,
-                    stream.Codecs));
-            }
-
-            // Build audio renditions from renditions on master playlist.
-            /* A rendition without uri has its media in the variant streams. The audio is the only media of a rendition
-             * that a video publishes: a rendition with a media of another type would be left out of it. A playlist
-             * that several groups share, as the same audio for the streams of two codecs, is one rendition. */
-            List<HlsAudioRendition> audioRenditions = [];
-            HashSet<string> audioPlaylistUris = new(StringComparer.Ordinal);
-            for (var i = 0; i < masterPlaylist.Renditions.Count; i++)
-            {
-                var rendition = masterPlaylist.Renditions[i];
-                if (rendition.Uri is null)
-                    continue;
-                if (rendition.Type != HlsRenditionType.Audio)
-                    throw new InvalidOperationException(
-                        $"The rendition {i + 1} of the master playlist has a playlist of type {rendition.Type}: only the audio ones are read");
-                if (!audioPlaylistUris.Add(rendition.Uri))
-                    continue;
-
-                // Build rendition playlist file, and the files it lists.
-                var renditionSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, rendition.Uri);
-                var renditionPlaylistFile = await BuildFileAsync(
-                    CombinePlaylistUri(masterFileDirectory, rendition.Uri),
-                    renditionSwarmAddress,
-                    manifest,
-                    cancellationToken).ConfigureAwait(false);
-                audioRenditions.Add(new HlsAudioRendition(
-                    renditionPlaylistFile,
-                    await BuildMediaFilesAsync(
-                        renditionPlaylistFile,
-                        renditionSwarmAddress,
-                        await ParseMediaPlaylistAsync(
-                            renditionPlaylistFile,
-                            cancellationToken).ConfigureAwait(false),
-                        manifest,
-                        cancellationToken).ConfigureAwait(false)));
+                    stream.Codecs,
+                    audioRenditionUri is null ? null : audioRenditions[audioRenditionUri]));
             }
 
             return new HlsVideoEncoding(
@@ -137,7 +145,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 masterFileDirectory.OriginalUri,
                 masterFile,
                 variants.ToArray(),
-                audioRenditions.ToArray());
+                audioRenditions.Values.ToArray());
         }
 
         public async Task<HlsVideoVariant> ParseVideoVariantFromHlsStreamPlaylistFileAsync(
@@ -147,6 +155,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             int height,
             int width,
             string? codecs,
+            HlsAudioRendition? audioRendition,
             IReadOnlyChunkStore chunkStore,
             CancellationToken cancellationToken = default)
         {
@@ -166,7 +175,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                     cancellationToken).ConfigureAwait(false),
                 height,
                 width,
-                codecs);
+                codecs,
+                audioRendition);
         }
 
         public async Task<HlsMasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(

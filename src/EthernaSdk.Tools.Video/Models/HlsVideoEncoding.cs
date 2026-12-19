@@ -32,7 +32,13 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// The audio renditions of the master playlist that have a playlist of their own, with the audio the variants
         /// share
         /// </summary>
-        public IReadOnlyCollection<HlsAudioRendition> AudioRenditions { get; } = Array.AsReadOnly(audioRenditions);
+        public IReadOnlyCollection<HlsAudioRendition> AudioRenditions { get; } =
+            //the files of the encoding are published from this list: a variant with a rendition out of it would be mute
+            variants.All(v => v.AudioRendition is null || audioRenditions.Contains(v.AudioRendition)) ?
+                Array.AsReadOnly(audioRenditions) :
+                throw new ArgumentException(
+                    "A variant has an audio rendition that is not among the ones of the encoding",
+                    nameof(audioRenditions));
 
         /// <summary>
         /// The master playlist, which lists the variants and the audio renditions: the entry point of the encoding

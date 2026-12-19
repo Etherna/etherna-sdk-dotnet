@@ -27,7 +27,8 @@ namespace Etherna.Sdk.Tools.Video.Models
             FileBase[] mediaFiles,
             int height,
             int width,
-            string? codecs)
+            string? codecs,
+            HlsAudioRendition? audioRendition)
             : base(height, width)
         {
             ArgumentNullException.ThrowIfNull(hlsStreamPlaylistFile);
@@ -35,6 +36,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             if (mediaFiles.Length == 0)
                 throw new ArgumentException("Media files list can't be empty");
 
+            AudioRendition = audioRendition;
             Codecs = codecs;
             EntryFile = hlsStreamPlaylistFile;
             MediaFiles = Array.AsReadOnly(mediaFiles);
@@ -42,6 +44,12 @@ namespace Etherna.Sdk.Tools.Video.Models
         }
 
         // Properties.
+        /// <summary>
+        /// The audio rendition that the variant plays with, unless the viewer chooses another of its group. Null when the
+        /// audio of the variant is inside its own stream, or when the variant has no audio
+        /// </summary>
+        public HlsAudioRendition? AudioRendition { get; }
+
         /// <summary>
         /// The codecs of the variant, as the master playlist declares them in its CODECS attribute, null when it
         /// declares none

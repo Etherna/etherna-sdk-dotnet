@@ -26,9 +26,11 @@ namespace Etherna.Sdk.Tools.Video.Models
         internal HlsRenditionInfo(
             HlsRenditionType type,
             string groupId,
+            bool isDefault,
             string? uri)
         {
             GroupId = groupId;
+            IsDefault = isDefault;
             Type = type;
             Uri = uri;
         }
@@ -38,6 +40,11 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// The group of the rendition, the one its variant streams name
         /// </summary>
         public string GroupId { get; }
+
+        /// <summary>
+        /// True when the playlist declares it the one of its group to play, unless the viewer chooses another
+        /// </summary>
+        public bool IsDefault { get; }
 
         /// <summary>
         /// The type of its media

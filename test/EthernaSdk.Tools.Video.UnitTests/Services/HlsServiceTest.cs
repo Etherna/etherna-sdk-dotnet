@@ -800,14 +800,104 @@ namespace Etherna.Sdk.Tools.Video.Services
                 """);
 
             // Assert.
-            //it is one rendition of the encoding, whose files are counted once
+            //it is one rendition of the encoding, that every variant plays with, whose files are counted once
             var audioRendition = Assert.Single(encoding.AudioRenditions);
+            Assert.All(
+                encoding.Variants.Cast<HlsVideoVariant>(),
+                variant => Assert.Same(audioRendition, variant.AudioRendition));
             Assert.Equal(
                 ["audio/playlist.m3u8", "audio/segment0.ts", "audio/segment1.ts"],
                 audioRendition.MediaFiles.Prepend(audioRendition.PlaylistFile).Select(GetRelativePathHelper));
             Assert.Equal(
                 encoding.MasterFile.ByteSize + encoding.Variants.Sum(v => v.TotalByteSize) + audioRendition.TotalByteSize,
                 encoding.TotalByteSize);
+        }
+
+        [Theory]
+        [InlineData( //of the same group
+            """
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="audio",DEFAULT=YES,URI="en/playlist.m3u8"
+            """,
+            ",AUDIO=\"aac\"", "en",
+            ",AUDIO=\"aac\"", "en")]
+        [InlineData( //of two groups, declared in the other order
+            """
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="low",NAME="audio",DEFAULT=YES,URI="en-low/playlist.m3u8"
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="high",NAME="audio",DEFAULT=YES,URI="en/playlist.m3u8"
+            """,
+            ",AUDIO=\"high\"", "en",
+            ",AUDIO=\"low\"", "en-low")]
+        [InlineData( //of no group
+            """
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="audio",DEFAULT=YES,URI="en/playlist.m3u8"
+            """,
+            ",AUDIO=\"aac\"", "en",
+            "", null)]
+        [InlineData( //the default language of a group is not the first
+            """
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="Français",LANGUAGE="fr",DEFAULT=NO,URI="fr/playlist.m3u8"
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="en/playlist.m3u8"
+            """,
+            ",AUDIO=\"aac\"", "en",
+            ",AUDIO=\"aac\"", "en")]
+        [InlineData( //no language is the default
+            """
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="Français",LANGUAGE="fr",URI="fr/playlist.m3u8"
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="English",LANGUAGE="en",URI="en/playlist.m3u8"
+            """,
+            ",AUDIO=\"aac\"", "fr",
+            ",AUDIO=\"aac\"", "fr")]
+        [InlineData( //the default language is inside the streams, and only the other has a playlist
+            """
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="Français",LANGUAGE="fr",URI="fr/playlist.m3u8"
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="English",LANGUAGE="en",DEFAULT=YES
+            """,
+            ",AUDIO=\"aac\"", null,
+            ",AUDIO=\"aac\"", null)]
+        [InlineData( //a group of another type with the same name
+            """
+            #EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="aac",NAME="English",DEFAULT=YES,INSTREAM-ID="CC1"
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="audio",DEFAULT=YES,URI="en/playlist.m3u8"
+            """,
+            ",AUDIO=\"aac\"", "en",
+            ",AUDIO=\"aac\"", "en")]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_GivesToEachVariantItsAudioRendition(
+            string renditionTags,
+            string audioAttribute720,
+            string? expectedAudio720,
+            string audioAttribute360,
+            string? expectedAudio360)
+        {
+            // Setup.
+            foreach (var playlist in new[] { "720p", "360p", "en", "en-low", "fr" })
+            {
+                await WriteFileHelper($"{playlist}/playlist.m3u8", MediaPlaylistText);
+                await WriteFileHelper($"{playlist}/segment0.ts", "segment0");
+                await WriteFileHelper($"{playlist}/segment1.ts", "segment1");
+            }
+
+            // Action.
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                $"""
+                 #EXTM3U
+                 {renditionTags}
+                 #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720{audioAttribute720}
+                 720p/playlist.m3u8
+                 #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360{audioAttribute360}
+                 360p/playlist.m3u8
+                 """);
+
+            // Assert.
+            var audioRenditions = encoding.Variants.Cast<HlsVideoVariant>().Select(v => v.AudioRendition).ToArray();
+            Assert.Equal(
+                [expectedAudio720, expectedAudio360],
+                audioRenditions.Select(r => r is null ? null : Path.GetDirectoryName(GetRelativePathHelper(r.PlaylistFile))));
+
+            //they are the ones of the encoding, which has every rendition with a playlist
+            Assert.All(audioRenditions.OfType<HlsAudioRendition>(), r => Assert.Contains(r, encoding.AudioRenditions));
+            Assert.Equal(
+                renditionTags.Split("URI=").Length - 1,
+                encoding.AudioRenditions.Count);
         }
 
         [Theory, MemberData(nameof(ParseMasterPlaylistTests))]
@@ -1223,6 +1313,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 720,
                 1280,
                 null,
+                null,
                 new MemoryChunkStore(),
                 TestContext.Current.CancellationToken);
 
@@ -1250,6 +1341,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     720,
                     1280,
                     null,
+                    null,
                     new MemoryChunkStore(),
                     TestContext.Current.CancellationToken));
         }
@@ -1269,6 +1361,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     await ParseMediaPlaylistHelper(playlistFile),
                     720,
                     1280,
+                    null,
                     null,
                     chunkStore,
                     TestContext.Current.CancellationToken);
@@ -1332,6 +1425,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     720,
                     1280,
                     null,
+                    null,
                     new SwarmClientChunkStore(swarmClient),
                     TestContext.Current.CancellationToken);
 
@@ -1363,6 +1457,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                         720,
                         1280,
                         null,
+                        null,
                         new SwarmClientChunkStore(swarmClient),
                         TestContext.Current.CancellationToken));
 
@@ -1390,6 +1485,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     720,
                     1280,
                     null,
+                    null,
                     new MemoryChunkStore(),
                     new CancellationToken(true)));
         }
@@ -1407,7 +1503,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="muxed",NAME="English",DEFAULT=YES
                 #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",URI="subs/en.m3u8"
                 #EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English",INSTREAM-ID="CC1"
-                #EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="angles",NAME="Wide",URI="wide/playlist.m3u8"
+                #EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="angles",NAME="Wide",DEFAULT=NO,URI="wide/playlist.m3u8"
                 #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,CODECS="av01.0.05M.08,mp4a.40.2",AUDIO="aac"
                 720p/playlist.m3u8
                 #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,AUDIO="muxed"
@@ -1432,15 +1528,15 @@ namespace Etherna.Sdk.Tools.Video.Services
                     ("audio/playlist.m3u8", null, null, "mp4a.40.2", null)
                 ],
                 masterPlaylist.Streams.Select(s => (s.Uri, s.Width, s.Height, s.Codecs, s.AudioGroupId)));
-            Assert.Equal<(HlsRenditionType, string, string?)>(
+            Assert.Equal<(HlsRenditionType, string, bool, string?)>(
                 [
-                    (HlsRenditionType.Audio, "muxed", null),
-                    (HlsRenditionType.Subtitles, "subs", "subs/en.m3u8"),
-                    (HlsRenditionType.ClosedCaptions, "cc", null),
-                    (HlsRenditionType.Video, "angles", "wide/playlist.m3u8"),
-                    (HlsRenditionType.Audio, "aac", "audio/playlist.m3u8")
+                    (HlsRenditionType.Audio, "muxed", true, null),
+                    (HlsRenditionType.Subtitles, "subs", false, "subs/en.m3u8"),
+                    (HlsRenditionType.ClosedCaptions, "cc", false, null),
+                    (HlsRenditionType.Video, "angles", false, "wide/playlist.m3u8"),
+                    (HlsRenditionType.Audio, "aac", true, "audio/playlist.m3u8")
                 ],
-                masterPlaylist.Renditions.Select(r => (r.Type, r.GroupId, r.Uri)));
+                masterPlaylist.Renditions.Select(r => (r.Type, r.GroupId, r.IsDefault, r.Uri)));
         }
 
         [Theory]

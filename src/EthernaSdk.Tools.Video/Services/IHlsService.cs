@@ -37,7 +37,8 @@ namespace Etherna.Sdk.Tools.Video.Services
             CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// Build a variant from its playlist alone, with the files that it lists
+        /// Build a variant from its playlist alone, with the files that it lists. What only a master playlist tells of it
+        /// is given by the caller
         /// </summary>
         Task<HlsVideoVariant> ParseVideoVariantFromHlsStreamPlaylistFileAsync(
             FileBase streamPlaylistFile,
@@ -46,6 +47,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             int height,
             int width,
             string? codecs,
+            HlsAudioRendition? audioRendition,
             IReadOnlyChunkStore chunkStore,
             CancellationToken cancellationToken = default);
 
