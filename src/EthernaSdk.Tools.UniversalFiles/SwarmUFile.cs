@@ -20,6 +20,7 @@ using Etherna.SwarmSdk.Stores;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Text;
@@ -36,6 +37,34 @@ namespace Etherna.Sdk.Tools.UniversalFiles
     {
         // Fields.
         private readonly ILogger logger = logger ?? NullLogger.Instance;
+
+        // Static methods.
+        /// <summary>
+        /// Resolve an address to the file that the node gives there, whose content and size are read from it: as a
+        /// browser finds it, with the index document of a directory, also the root one of a reference without a path.
+        /// </summary>
+        /// <param name="address">The address of the file</param>
+        /// <param name="chunkStore">The chunk store with the manifest</param>
+        /// <param name="cancellationToken">The cancellation token</param>
+        /// <returns>The reference and the metadata of the file</returns>
+        /// <exception cref="KeyNotFoundException">The manifest has no file at the address</exception>
+        internal static async Task<MantarayResourceInfo> ResolveResourceInfoAsync(
+            SwarmAddress address,
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken)
+        {
+            //a client follows the redirect of the node to a directory: here it is resolved in one call
+            var resolution = await SwarmAddressResolver.ResolveResourceInfoAsync(
+                address,
+                chunkStore,
+                new ManifestPathResolver(resolveMetadataDocuments: true, redirectToDirectory: true),
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            //the node gives the error document in place of a file that it doesn't find
+            return resolution.IsFromErrorDoc ?
+                throw new KeyNotFoundException($"Can't find a Swarm file at {address}") :
+                resolution.Result;
+        }
 
         // Protected methods.
         [SuppressMessage("Design", "CA1031:Do not catch general exception types")]
@@ -123,16 +152,17 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             return (result.Stream, contentEncoding);
         }
 
-        protected override Task<string?> TryGetFileNameAsync(
+        protected override async Task<string?> TryGetFileNameAsync(
             UUri absoluteUri,
             CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(absoluteUri);
 
-            return SwarmAddressResolver.TryGetFileNameAsync(
+            var resourceInfo = await ResolveResourceInfoAsync(
                 SwarmAddress.FromString(absoluteUri.OriginalUri),
                 new SwarmClientChunkStore(swarmClient),
-                cancellationToken: cancellationToken);
+                cancellationToken).ConfigureAwait(false);
+            return resourceInfo.Metadata.GetValueOrDefault(ManifestEntry.FilenameKey);
         }
     }
 }
