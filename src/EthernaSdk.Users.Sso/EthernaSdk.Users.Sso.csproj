@@ -27,11 +27,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="GitVersion.MsBuild" Version="7.0.1">
+    <PackageReference Include="GitVersion.MsBuild" Version="7.0.2">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Etherna.SwarmSdk.Client" Version="0.6.0-alpha.194" />
+    <PackageReference Include="Etherna.SwarmSdk.Client" Version="0.6.0-alpha.202" />
   </ItemGroup>
 
   <ItemGroup>
