@@ -29,6 +29,7 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         private const string OnlineAbsUri = "OnlineAbsUri";
         private const string OnlineAbsUri2 = "OnlineAbsUri2";
         private const string RelativeUri = "RelativeUri";
+        private const string SwarmReference = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         
         // Classes.
         public class ToAbsoluteUriTestElement
@@ -507,6 +508,65 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             }
         }
         
+        [Theory]
+        [InlineData("videos/my video.mp4")]
+        [InlineData("../video.mp4")]
+        [InlineData("/videos/video.mp4")]
+        [InlineData(@"C:\videos\video.mp4")]
+        [InlineData("https://example.com/video.mp4?quality=720")]
+        [InlineData("HTTP://example.com/video.mp4")]
+        [InlineData(SwarmReference)] //an address without its scheme is a path
+        [InlineData(SwarmReference + "/video.mp4")]
+        [InlineData("bzz/video.mp4")]
+        public void TryParse_ReadsAPathOrAUrl(string uri)
+        {
+            // Action.
+            var result = UUri.TryParse(uri, out var uuri);
+
+            // Assert.
+            //with every kind it can be, and the same when it is read again from its string
+            Assert.True(result);
+            Assert.Equal(new BasicUUri(uri), uuri);
+            Assert.True(UUri.TryParse(uuri!.ToString(), out var sameUuri));
+            Assert.Equal(uuri, sameUuri);
+        }
+
+        [Theory]
+        [InlineData("bzz://" + SwarmReference, SwarmReference + "/")]
+        [InlineData("bzz://" + SwarmReference + "/", SwarmReference + "/")]
+        [InlineData("BZZ://" + SwarmReference + "/videos/my video.mp4", SwarmReference + "/videos/my video.mp4")]
+        [InlineData("bzz://" + SwarmReference + SwarmReference + "/video.mp4", SwarmReference + SwarmReference + "/video.mp4")] //encrypted
+        public void TryParse_ReadsAnAddressOnSwarm(string uri, string expectedAddress)
+        {
+            // Action.
+            var result = UUri.TryParse(uri, out var uuri);
+
+            // Assert.
+            Assert.True(result);
+            Assert.Equal(new SwarmUUri(expectedAddress), uuri);
+            Assert.Equal(UUriKind.OnlineAbsolute, uuri!.UriKind);
+            Assert.Equal("bzz://" + expectedAddress, uuri.ToString());
+            Assert.True(UUri.TryParse(uuri.ToString(), out var sameUuri));
+            Assert.Equal(uuri, sameUuri);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData(" ")]
+        [InlineData("bzz://")]
+        [InlineData("bzz://video.mp4")]
+        [InlineData("bzz://0123/video.mp4")]
+        public void TryParse_RefusesAUriThatIsNotValid(string? uri)
+        {
+            // Action.
+            var result = UUri.TryParse(uri, out var uuri);
+
+            // Assert.
+            Assert.False(result);
+            Assert.Null(uuri);
+        }
+
         [Fact]
         public void UriKindNoneThrowsException()
         {
