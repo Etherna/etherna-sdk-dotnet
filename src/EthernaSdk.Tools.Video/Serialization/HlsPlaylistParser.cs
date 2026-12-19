@@ -41,6 +41,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
         private const string MapByteRangeAttribute = "BYTERANGE";
         private const string MapTag = "#EXT-X-MAP";
         private const string MapUriAttribute = "URI";
+        private const string RenditionDefaultAttribute = "DEFAULT";
         private const string RenditionGroupIdAttribute = "GROUP-ID";
         private const string RenditionTag = "#EXT-X-MEDIA";
         private const string RenditionTypeAttribute = "TYPE";
@@ -94,6 +95,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     renditions.Add(new HlsRenditionInfo(
                         type,
                         groupId,
+                        renditionAttributes.GetValueOrDefault(RenditionDefaultAttribute).Value == "YES",
                         renditionAttributes.GetValueOrDefault(RenditionUriAttribute).Value));
                     continue;
                 }
