@@ -30,24 +30,9 @@ using Xunit;
 
 namespace Etherna.Sdk.Tools.UniversalFiles
 {
-    public class UFileProviderTest
+    public sealed class UFileProviderTest : IDisposable
     {
         // Classes.
-        /// <summary>
-        /// A content whose copy is canceled as it starts, once its output is open
-        /// </summary>
-        private sealed class CanceledCopyStream(Action onCopyStarted)
-            : MemoryStream(new byte[100])
-        {
-            public override ValueTask<int> ReadAsync(
-                Memory<byte> buffer,
-                CancellationToken cancellationToken = default)
-            {
-                onCopyStarted();
-                return base.ReadAsync(buffer, cancellationToken);
-            }
-        }
-
         /// <summary>
         /// A file with the name and the content it is given
         /// </summary>
@@ -79,6 +64,44 @@ namespace Etherna.Sdk.Tools.UniversalFiles
                 CancellationToken cancellationToken) =>
                 Task.FromResult(fileName);
         }
+
+        /// <summary>
+        /// A content read a few bytes at a time, that tells before each read how many it has already given
+        /// </summary>
+        private sealed class ObservedStream(byte[] content, Action<long> onRead)
+            : MemoryStream(content)
+        {
+            // Consts.
+            public const int ReadSize = 10;
+
+            // Methods.
+            public override ValueTask<int> ReadAsync(
+                Memory<byte> buffer,
+                CancellationToken cancellationToken = default)
+            {
+                onRead(Position);
+                return base.ReadAsync(buffer[..ReadSize], cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// Records the progress when it is reported, while <see cref="Progress{T}"/> does it later
+        /// </summary>
+        private sealed class RecordingProgress : IProgress<long>
+        {
+            // Properties.
+            public List<long> Values { get; } = [];
+
+            // Methods.
+            public void Report(long value) => Values.Add(value);
+        }
+
+        // Fields.
+        private readonly string directory = Directory.CreateTempSubdirectory("ufile-provider-test-").FullName;
+        private readonly UFileProvider uFileProvider = new(new Mock<IHttpClientFactory>().Object);
+
+        // Methods.
+        public void Dispose() => Directory.Delete(directory, true);
 
         // Tests.
         [Fact]
@@ -128,9 +151,6 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         [InlineData("..")]
         public async Task ToLocalUFileAsync_CopiesToATemporaryFileWhenTheNameIsADirectory(string fileName)
         {
-            // Setup.
-            var uFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object);
-
             // Action.
             var localUFile = await uFileProvider.ToLocalUFileAsync(
                 new NamedUFile(fileName, new MemoryStream([1, 2, 3])),
@@ -146,38 +166,114 @@ namespace Etherna.Sdk.Tools.UniversalFiles
             {
                 File.Delete(localFilePath);
             }
+            Directory.Delete(Path.GetDirectoryName(localFilePath)!);
+        }
+
+        [Fact]
+        public async Task ToLocalUFileAsync_GivesTheNameToTheCopyOnceItIsComplete()
+        {
+            // Setup.
+            //a file that was there, and what a process that ended halfway left of a copy
+            var content = Enumerable.Range(0, 35).Select(i => (byte)i).ToArray();
+            var localFilePath = Path.Combine(directory, "video.mp4");
+            await File.WriteAllTextAsync(localFilePath, "the file before", TestContext.Current.CancellationToken);
+            await File.WriteAllBytesAsync(
+                localFilePath + UFileProvider.PartialFileExtension,
+                new byte[100],
+                TestContext.Current.CancellationToken);
+            List<string> localContents = [];
+            await using var stream = new ObservedStream(content, _ => localContents.Add(File.ReadAllText(localFilePath)));
+            var progress = new RecordingProgress();
+
+            // Action.
+            var localUFile = await uFileProvider.ToLocalUFileAsync(
+                new NamedUFile(null, stream),
+                outputUUri: new BasicUUri(localFilePath, UUriKind.LocalAbsolute),
+                progress: progress,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal(localFilePath, localUFile.FileUri.OriginalUri);
+            Assert.Equal(content, await File.ReadAllBytesAsync(localFilePath, TestContext.Current.CancellationToken));
+            Assert.Equal([localFilePath], Directory.GetFiles(directory));
+            Assert.Equal(5, localContents.Count); //up to the read that finds the end
+            Assert.All(localContents, localContent => Assert.Equal("the file before", localContent));
+            Assert.Equal([10, 20, 30, 35], progress.Values);
         }
 
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public async Task ToLocalUFileAsync_LeavesNoFileWhenTheCopyIsCanceled(bool hasOutputUri)
+        public async Task ToLocalUFileAsync_LeavesTheFileThatWasThereWhenTheCopyFails(bool isCanceled)
         {
             // Setup.
-            var fileName = Path.GetRandomFileName();
-            var localFilePath = hasOutputUri ? Path.Combine(Path.GetTempPath(), fileName) : null;
+            var localFilePath = Path.Combine(directory, "video.mp4");
+            await File.WriteAllTextAsync(localFilePath, "the file before", TestContext.Current.CancellationToken);
             using var cancellationTokenSource = new CancellationTokenSource();
-            await using var content = new CanceledCopyStream(() =>
+            await using var stream = new ObservedStream(new byte[100], givenByteSize =>
             {
-                //without an output uri, the copy is in a new temporary directory, under the name of the file
-                localFilePath ??= Directory.EnumerateDirectories(Path.GetTempPath())
-                    .Select(directory => Path.Combine(directory, fileName))
-                    .Single(File.Exists);
+                if (givenByteSize < 50)
+                    return;
+                if (!isCanceled)
+                    throw new IOException("The connection is lost");
                 cancellationTokenSource.Cancel();
             });
-            var uFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object);
 
             // Action.
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => uFileProvider.ToLocalUFileAsync(
-                new NamedUFile(fileName, content),
-                outputUUri: hasOutputUri ? new BasicUUri(localFilePath!, UUriKind.LocalAbsolute) : null,
+            var exception = await Record.ExceptionAsync(() => uFileProvider.ToLocalUFileAsync(
+                new NamedUFile(null, stream),
+                outputUUri: new BasicUUri(localFilePath, UUriKind.LocalAbsolute),
                 cancellationToken: cancellationTokenSource.Token));
 
             // Assert.
-            Assert.NotNull(localFilePath);
-            Assert.False(File.Exists(localFilePath));
-            if (!hasOutputUri)
-                Assert.False(Directory.Exists(Path.GetDirectoryName(localFilePath)));
+            if (isCanceled)
+                Assert.IsAssignableFrom<OperationCanceledException>(exception);
+            else
+                Assert.IsType<IOException>(exception);
+            Assert.Equal([localFilePath], Directory.GetFiles(directory));
+            Assert.Equal("the file before", await File.ReadAllTextAsync(localFilePath, TestContext.Current.CancellationToken));
+        }
+
+        [Fact]
+        public async Task ToLocalUFileAsync_LeavesNoTemporaryDirectoryWhenTheCopyFails()
+        {
+            // Setup.
+            //without an output uri, the copy is in a new temporary directory
+            var directoriesBefore = Directory.GetDirectories(Path.GetTempPath());
+            string? temporaryDirectory = null;
+            await using var stream = new ObservedStream(new byte[100], _ =>
+            {
+                temporaryDirectory = Directory.GetDirectories(Path.GetTempPath())
+                    .Except(directoriesBefore)
+                    .Single(d => File.Exists(Path.Combine(d, UFileProvider.PartialFileExtension)));
+                throw new IOException("The connection is lost");
+            });
+
+            // Action.
+            await Assert.ThrowsAsync<IOException>(() => uFileProvider.ToLocalUFileAsync(
+                new NamedUFile("video.mp4", stream),
+                cancellationToken: TestContext.Current.CancellationToken));
+
+            // Assert.
+            Assert.NotNull(temporaryDirectory);
+            Assert.False(Directory.Exists(temporaryDirectory));
+        }
+
+        [Fact]
+        public async Task ToLocalUFileAsync_KeepsANameAsLongAsTheSystemTakes()
+        {
+            // Setup.
+            var fileName = new string('a', 251) + ".mp4";
+
+            // Action.
+            var localUFile = await uFileProvider.ToLocalUFileAsync(
+                new NamedUFile(fileName, new MemoryStream([1, 2, 3])),
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            // Assert.
+            var localFilePath = localUFile.FileUri.OriginalUri;
+            Assert.Equal(fileName, Path.GetFileName(localFilePath));
+            Directory.Delete(Path.GetDirectoryName(localFilePath)!, true);
         }
 
         [Fact]
@@ -233,7 +329,6 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         {
             // Setup.
             var fileName = Path.GetRandomFileName();
-            var uFileProvider = new UFileProvider(new Mock<IHttpClientFactory>().Object);
 
             // Action.
             var localUFile = await uFileProvider.ToLocalUFileAsync(
