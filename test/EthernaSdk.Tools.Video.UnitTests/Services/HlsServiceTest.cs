@@ -217,6 +217,55 @@ namespace Etherna.Sdk.Tools.Video.Services
             public string[] ExpectedFiles { get; } = expectedFiles;
         }
 
+        /// <summary>
+        /// A content that counts the bytes read of it
+        /// </summary>
+        private sealed class CountedReadStream(byte[] content) : MemoryStream(content)
+        {
+            // Properties.
+            public long ReadBytes { get; private set; }
+
+            // Methods.
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                var readBytes = Read(buffer.Span);
+                ReadBytes += readBytes;
+                return ValueTask.FromResult(readBytes);
+            }
+        }
+
+        /// <summary>
+        /// A file whose content is read only as a stream
+        /// </summary>
+        private sealed class StreamUFile(UUri fileUri, Func<Stream> openStream) : UFile(fileUri)
+        {
+            // Protected methods.
+            protected override Task<(bool Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> ExistsAsync(
+                UUri absoluteUri,
+                CancellationToken cancellationToken) =>
+                throw new NotSupportedException();
+
+            protected override Task<(long Result, (byte[] ByteArray, Encoding? Encoding)? ContentCache)> GetByteSizeAsync(
+                UUri absoluteUri,
+                CancellationToken cancellationToken) =>
+                throw new NotSupportedException();
+
+            protected override Task<(byte[] ByteArray, Encoding? Encoding)> ReadToByteArrayAsync(
+                UUri absoluteUri,
+                CancellationToken cancellationToken) =>
+                throw new NotSupportedException();
+
+            protected override Task<(Stream Stream, Encoding? Encoding)> ReadToStreamAsync(
+                UUri absoluteUri,
+                CancellationToken cancellationToken) =>
+                Task.FromResult<(Stream, Encoding?)>((openStream(), null));
+
+            protected override Task<string?> TryGetFileNameAsync(
+                UUri absoluteUri,
+                CancellationToken cancellationToken) =>
+                throw new NotSupportedException();
+        }
+
         private sealed class StubHttpMessageHandler(IReadOnlyDictionary<string, string> files)
             : HttpMessageHandler
         {
@@ -315,7 +364,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     //leading and trailing whitespace
                     new(string.Join(
                             "\n",
-                            " #EXTM3U ",
+                            "#EXTM3U ",
                             "  #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\t",
                             "\t720p/playlist.m3u8  "),
                         [("720p/playlist.m3u8", 1280, 720)]),
@@ -559,7 +608,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     //leading and trailing whitespace
                     new(string.Join(
                             "\n",
-                            " #EXTM3U ",
+                            "#EXTM3U ",
                             "  #EXTINF:9.009,\t",
                             "\t0.ts  ",
                             " #EXT-X-ENDLIST"),
@@ -629,6 +678,35 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Equal(
                 ["720p/0.ts", "720p/1.ts", "360p/0.ts", "360p/1.ts"],
                 encoding.Variants.Cast<HlsVideoVariant>().SelectMany(v => v.MediaFiles).Select(GetRelativePathHelper));
+            Assert.Equal(TimeSpan.FromSeconds(14), encoding.Duration);
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_HasTheDurationOfTheLongestVariant()
+        {
+            // Setup.
+            //the audio can go on after the video
+            foreach (var (stream, duration) in new[] { ("720p", "9.9"), ("360p", "10"), ("audio", "12") })
+            {
+                await WriteFileHelper(
+                    $"{stream}/playlist.m3u8",
+                    $"#EXTM3U\n#EXT-X-TARGETDURATION:12\n#EXTINF:{duration},\n0.ts\n#EXT-X-ENDLIST\n");
+                await WriteFileHelper($"{stream}/0.ts", "segment0");
+            }
+
+            // Action.
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="audio",URI="audio/playlist.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,AUDIO="aac"
+                360p/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,AUDIO="aac"
+                720p/playlist.m3u8
+                """);
+
+            // Assert.
+            Assert.Equal(TimeSpan.FromSeconds(10), encoding.Duration);
         }
 
         [Fact]
@@ -786,6 +864,22 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Contains("rendition 2 ", exception.Message, StringComparison.Ordinal);
         }
 
+        [Theory]
+        [InlineData("segment0")] //not a playlist
+        [InlineData(MasterPlaylistText)]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_RefusesAStreamThatIsNotAMediaPlaylist(
+            string streamPlaylistText)
+        {
+            // Setup.
+            await WriteFileHelper("720p/playlist.m3u8", streamPlaylistText);
+
+            // Action.
+            var exception = await Assert.ThrowsAsync<FormatException>(() => ParseLocalMasterPlaylistHelper(MasterPlaylistText));
+
+            // Assert.
+            Assert.Contains("playlist.m3u8", exception.Message, StringComparison.Ordinal);
+        }
+
         [Fact]
         public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_RefusesAStreamWithoutResolution()
         {
@@ -853,7 +947,6 @@ namespace Etherna.Sdk.Tools.Video.Services
             //on Swarm: on another host, or at the root of the one of the gateway
             var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-                    TimeSpan.FromSeconds(12),
                     masterFile,
                     masterAddress,
                     masterPlaylist,
@@ -936,7 +1029,6 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Action.
             var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-                TimeSpan.FromSeconds(12),
                 masterFile,
                 masterAddress,
                 masterPlaylist,
@@ -997,7 +1089,6 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Action.
             var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-                TimeSpan.FromSeconds(12),
                 masterFile,
                 null,
                 masterPlaylist,
@@ -1030,7 +1121,6 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Action.
             var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-                TimeSpan.FromSeconds(300),
                 masterFile,
                 masterAddress,
                 masterPlaylist!,
@@ -1098,7 +1188,6 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Action.
             var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-                TimeSpan.FromSeconds(12),
                 masterFile,
                 masterAddress,
                 masterPlaylist,
@@ -1122,15 +1211,15 @@ namespace Etherna.Sdk.Tools.Video.Services
             ArgumentNullException.ThrowIfNull(test);
 
             // Setup.
-            var hlsService = new HlsService(uFileProvider);
             var streamPlaylistFile = await BuildPlaylistFileHelper("playlist.m3u8", test.StreamPlaylistText);
             foreach (var file in test.ExpectedFiles)
                 await WriteFileHelper(file, file);
 
             // Action.
-            var variant = await hlsService.ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+            var variant = await new HlsService(uFileProvider).ParseVideoVariantFromHlsStreamPlaylistFileAsync(
                 streamPlaylistFile,
                 null,
+                await ParseMediaPlaylistHelper(streamPlaylistFile),
                 720,
                 1280,
                 null,
@@ -1142,54 +1231,22 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Theory]
-        [InlineData("#EXT-X-TARGETDURATION:10\n#EXTINF:9.009,\n0.ts", "#EXTM3U")] //no header
-        [InlineData("#EXTM3U\n#EXT-X-TARGETDURATION:10\n0.ts", "line 3")] //a segment uri without duration
-        [InlineData("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:9.009,\n0.ts\n#EXTINF:3.003,", "line 5")] //a duration without uri
-        [InlineData("#EXTM3U\n\n# a comment\n#EXT-X-MAP:BYTERANGE=\"720@0\"\n#EXTINF:9.009,\n0.ts", "line 4")] //an initialization section without uri
-        [InlineData("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@\"\n#EXTINF:9.009,\n0.ts", "byte range, at line 2")] //an initialization section with an empty offset
-        [InlineData("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@0@720\"\n#EXTINF:9.009,\n0.ts", "byte range, at line 2")] //an initialization section with two offsets
-        [InlineData("#EXTM3U\n#EXTINF:9.009,\n#EXT-X-BYTERANGE:+1000@0\n0.ts", "byte range, at line 3")] //a segment with a signed length
-        [InlineData("#EXTM3U\n#EXTINF:9.009,\n#EXT-X-BYTERANGE:1000@0x10\n0.ts", "byte range, at line 3")] //a segment with an offset not decimal
-        public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_RefusesAMalformedPlaylist(
-            string playlistText,
-            string expectedMessagePart)
-        {
-            // Setup.
-            var hlsService = new HlsService(uFileProvider);
-            var streamPlaylistFile = await BuildPlaylistFileHelper("playlist.m3u8", playlistText);
-            await WriteFileHelper("0.ts", "segment0");
-
-            // Action.
-            var exception = await Assert.ThrowsAsync<FormatException>(() =>
-                hlsService.ParseVideoVariantFromHlsStreamPlaylistFileAsync(
-                    streamPlaylistFile,
-                    null,
-                    720,
-                    1280,
-                    null,
-                    new MemoryChunkStore(),
-                    TestContext.Current.CancellationToken));
-
-            // Assert.
-            Assert.Contains(expectedMessagePart, exception.Message, StringComparison.Ordinal);
-        }
-
-        [Theory]
         [InlineData("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-ENDLIST")] //no file
         [InlineData("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXT-X-ENDLIST")] //only an initialization section
         public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_RefusesAPlaylistWithoutSegments(
             string playlistText)
         {
             // Setup.
-            var hlsService = new HlsService(uFileProvider);
             var streamPlaylistFile = await BuildPlaylistFileHelper("playlist.m3u8", playlistText);
+            var streamPlaylist = await ParseMediaPlaylistHelper(streamPlaylistFile);
             await WriteFileHelper("init.mp4", "init");
 
             // Action and assert.
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                hlsService.ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+                new HlsService(uFileProvider).ParseVideoVariantFromHlsStreamPlaylistFileAsync(
                     streamPlaylistFile,
                     null,
+                    streamPlaylist,
                     720,
                     1280,
                     null,
@@ -1209,6 +1266,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 .ParseVideoVariantFromHlsStreamPlaylistFileAsync(
                     playlistFile,
                     playlistAddress,
+                    await ParseMediaPlaylistHelper(playlistFile),
                     720,
                     1280,
                     null,
@@ -1270,6 +1328,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 .ParseVideoVariantFromHlsStreamPlaylistFileAsync(
                     playlistFile,
                     playlistAddress,
+                    await ParseMediaPlaylistHelper(playlistFile),
                     720,
                     1280,
                     null,
@@ -1286,6 +1345,7 @@ namespace Etherna.Sdk.Tools.Video.Services
         {
             // Setup.
             var (swarmClient, playlistFile, playlistAddress, _) = await SetupSwarmVideoHelper(200);
+            var playlist = await ParseMediaPlaylistHelper(playlistFile);
             var requests = 0;
             SetupFileHeadersHelper(swarmClient, _ =>
             {
@@ -1299,6 +1359,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     .ParseVideoVariantFromHlsStreamPlaylistFileAsync(
                         playlistFile,
                         playlistAddress,
+                        playlist,
                         720,
                         1280,
                         null,
@@ -1314,17 +1375,18 @@ namespace Etherna.Sdk.Tools.Video.Services
         public async Task ParseVideoVariantFromHlsStreamPlaylistFileAsync_StopsWhenCanceled()
         {
             // Setup.
-            var hlsService = new HlsService(uFileProvider);
             var streamPlaylistFile = await BuildPlaylistFileHelper(
                 "playlist.m3u8",
                 "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:9.009,\n0.ts");
+            var streamPlaylist = await ParseMediaPlaylistHelper(streamPlaylistFile);
             await WriteFileHelper("0.ts", "segment0");
 
             // Action and assert.
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                hlsService.ParseVideoVariantFromHlsStreamPlaylistFileAsync(
+                new HlsService(uFileProvider).ParseVideoVariantFromHlsStreamPlaylistFileAsync(
                     streamPlaylistFile,
                     null,
+                    streamPlaylist,
                     720,
                     1280,
                     null,
@@ -1382,8 +1444,6 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Theory]
-        [InlineData("", "#EXTM3U")] //an empty text
-        [InlineData("#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n720p/playlist.m3u8", "#EXTM3U")] //no header
         [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720", "line 2")] //a stream without uri, at the end
         [InlineData("#EXTM3U\n\n# a comment\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360\n360p/playlist.m3u8", "line 4")] //a stream without uri, before another
         [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280\n720p/playlist.m3u8", "line 2")] //a resolution without height
@@ -1427,6 +1487,209 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Assert.
             Assert.Null(masterPlaylist);
+        }
+
+        [Fact]
+        public async Task TryParseHlsMediaPlaylistFromFileAsync_ParsesAMediaPlaylist()
+        {
+            // Setup.
+            //an initialization section is of the segments that follow it, up to the next one
+            var playlistFile = await BuildPlaylistFileHelper(
+                "playlist.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-TARGETDURATION:9
+                #EXTINF:2,a title, with a comma
+                0.ts
+                #EXT-X-MAP:URI="main/init.mp4"
+                #EXTINF:8.333333,
+                main/0.m4s
+                #EXTINF:5.666667
+                main/1.m4s
+                #EXT-X-DISCONTINUITY
+                #EXT-X-MAP:URI="ad/init.mp4"
+                #EXTINF:3.003,
+                ad/0.m4s
+                """);
+
+            // Action.
+            var playlist = await new HlsService(uFileProvider).TryParseHlsMediaPlaylistFromFileAsync(
+                playlistFile,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.NotNull(playlist);
+            Assert.Equal<(string, TimeSpan, string?)>(
+                [
+                    ("0.ts", TimeSpan.FromSeconds(2), null),
+                    ("main/0.m4s", TimeSpan.FromTicks(83_333_330), "main/init.mp4"),
+                    ("main/1.m4s", TimeSpan.FromTicks(56_666_670), "main/init.mp4"),
+                    ("ad/0.m4s", TimeSpan.FromTicks(30_030_000), "ad/init.mp4")
+                ],
+                playlist.Segments.Select(s => (s.Uri, s.Duration, s.InitializationSectionUri)));
+            Assert.Equal(["0.ts", "main/init.mp4", "main/0.m4s", "main/1.m4s", "ad/init.mp4", "ad/0.m4s"], playlist.FileUris);
+            Assert.Equal(TimeSpan.FromMilliseconds(19_003), playlist.Duration);
+        }
+
+        [Fact]
+        public async Task TryParseHlsMediaPlaylistFromFileAsync_GivesTheDurationToTheMillisecond()
+        {
+            // Setup.
+            //three segments of 8 seconds and a third, that the playlist declares as 24.999999 seconds
+            var playlistFile = await BuildPlaylistFileHelper(
+                "playlist.m3u8",
+                "#EXTM3U\n#EXTINF:8.333333,\n0.ts\n#EXTINF:8.333333,\n1.ts\n#EXTINF:8.333333,\n2.ts\n");
+
+            // Action.
+            var playlist = await ParseMediaPlaylistHelper(playlistFile);
+
+            // Assert.
+            Assert.Equal(TimeSpan.FromSeconds(25), playlist.Duration);
+        }
+
+        [Theory]
+        [InlineData("#EXT-X-ENDLIST", true)]
+        [InlineData("#EXT-X-PLAYLIST-TYPE:VOD", false)]
+        public async Task TryParseHlsMediaPlaylistFromFileAsync_TellsWhetherThePlaylistIsEnded(
+            string tag,
+            bool expectedResult)
+        {
+            // Action.
+            //the tag can be anywhere
+            var playlist = await ParseMediaPlaylistHelper(await BuildPlaylistFileHelper(
+                "playlist.m3u8",
+                $"#EXTM3U\n{tag}\n#EXTINF:9.009,\n0.ts\n"));
+
+            // Assert.
+            Assert.Equal(expectedResult, playlist.IsEnded);
+        }
+
+        [Theory]
+        [InlineData("#EXTINF:9.009,\n0.ts", false)]
+        [InlineData("#EXT-X-KEY:METHOD=NONE\n#EXTINF:9.009,\n0.ts", false)]
+        [InlineData("#EXT-X-KEY:METHOD=AES-128,URI=\"0.key\"\n#EXTINF:9.009,\n0.ts", true)]
+        [InlineData("#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"0.key\"\n#EXTINF:9.009,\n0.ts\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:9.009,\n1.ts", true)] //only the first segment
+        [InlineData("#EXT-X-KEY:METHOD=AES-128,URI=\"0.key\"\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:9.009,\n0.m4s", true)] //only the initialization section
+        [InlineData("#EXTINF:9.009,\n0.ts\n#EXT-X-KEY:METHOD=AES-128,URI=\"0.key\"", false)] //no file after the key
+        public async Task TryParseHlsMediaPlaylistFromFileAsync_TellsWhetherAFileIsEncrypted(
+            string playlistLines,
+            bool expectedResult)
+        {
+            // Action.
+            var playlist = await ParseMediaPlaylistHelper(await BuildPlaylistFileHelper(
+                "playlist.m3u8",
+                $"#EXTM3U\n{playlistLines}\n#EXT-X-ENDLIST"));
+
+            // Assert.
+            Assert.Equal(expectedResult, playlist.IsEncrypted);
+        }
+
+        [Theory]
+        [InlineData("#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:9.009,\n0.m4s", false)]
+        [InlineData("#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@0\"\n#EXTINF:9.009,\n0.m4s", true)]
+        [InlineData("#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:9.009,\n#EXT-X-BYTERANGE:1000@0\n0.m4s", true)]
+        public async Task TryParseHlsMediaPlaylistFromFileAsync_TellsWhetherAFileIsListedByItsParts(
+            string playlistLines,
+            bool expectedResult)
+        {
+            // Action.
+            var playlist = await ParseMediaPlaylistHelper(await BuildPlaylistFileHelper(
+                "playlist.m3u8",
+                $"#EXTM3U\n{playlistLines}\n#EXT-X-ENDLIST"));
+
+            // Assert.
+            Assert.Equal(expectedResult, playlist.HasByteRanges);
+        }
+
+        [Theory]
+        [InlineData("#EXTM3U\n#EXT-X-TARGETDURATION:10\n0.ts", "line 3")] //a segment uri without duration
+        [InlineData("#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:9.009,\n0.ts\n#EXTINF:3.003,", "line 5")] //a duration without uri
+        [InlineData("#EXTM3U\n#EXTINF:,\n0.ts", "duration, at line 2")] //an empty duration
+        [InlineData("#EXTM3U\n#EXTINF:-1,\n0.ts", "duration, at line 2")] //a negative duration
+        [InlineData("#EXTM3U\n#EXTINF:9.009s,\n0.ts", "duration, at line 2")] //a duration not numeric
+        [InlineData("#EXTM3U\n#EXTINF:900000000000,\n0.ts\n#EXTINF:900000000000,\n1.ts", "duration, at line 4")] //durations that overflow when summed
+        [InlineData("#EXTM3U\n#EXT-X-KEY:URI=\"0.key\"\n#EXTINF:9.009,\n0.ts", "METHOD, at line 2")] //a key without method
+        [InlineData("#EXTM3U\n\n# a comment\n#EXT-X-MAP:BYTERANGE=\"720@0\"\n#EXTINF:9.009,\n0.ts", "line 4")] //an initialization section without uri
+        [InlineData("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@\"\n#EXTINF:9.009,\n0.ts", "byte range, at line 2")] //an initialization section with an empty offset
+        [InlineData("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\",BYTERANGE=\"720@0@720\"\n#EXTINF:9.009,\n0.ts", "byte range, at line 2")] //an initialization section with two offsets
+        [InlineData("#EXTM3U\n#EXTINF:9.009,\n#EXT-X-BYTERANGE:+1000@0\n0.ts", "byte range, at line 3")] //a segment with a signed length
+        [InlineData("#EXTM3U\n#EXTINF:9.009,\n#EXT-X-BYTERANGE:1000@0x10\n0.ts", "byte range, at line 3")] //a segment with an offset not decimal
+        public async Task TryParseHlsMediaPlaylistFromFileAsync_RefusesAMalformedPlaylist(
+            string playlistText,
+            string expectedMessagePart)
+        {
+            // Setup.
+            var playlistFile = await BuildPlaylistFileHelper("playlist.m3u8", playlistText);
+
+            // Action.
+            var exception = await Assert.ThrowsAsync<FormatException>(() =>
+                new HlsService(uFileProvider).TryParseHlsMediaPlaylistFromFileAsync(
+                    playlistFile,
+                    TestContext.Current.CancellationToken));
+
+            // Assert.
+            Assert.Contains(expectedMessagePart, exception.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task TryParseHlsMediaPlaylistFromFileAsync_ReturnsNullForAMasterPlaylist()
+        {
+            // Setup.
+            var playlistFile = await BuildPlaylistFileHelper("master.m3u8", MasterPlaylistText);
+
+            // Action.
+            var mediaPlaylist = await new HlsService(uFileProvider).TryParseHlsMediaPlaylistFromFileAsync(
+                playlistFile,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Null(mediaPlaylist);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("#EXT")]
+        [InlineData("#EXTM3U8\n#EXTINF:9.009,\n0.ts")]
+        [InlineData("#EXTINF:9.009,\n0.ts")]
+        [InlineData("\n#EXTM3U\n#EXTINF:9.009,\n0.ts")] //the header is the first line
+        public async Task TryParsePlaylistFromFileAsync_ReturnsNullForAFileThatIsNotAPlaylist(string text)
+        {
+            // Setup.
+            var hlsService = new HlsService(uFileProvider);
+            var file = await BuildPlaylistFileHelper("playlist.m3u8", text);
+
+            // Action and assert.
+            Assert.Null(await hlsService.TryParseHlsMasterPlaylistFromFileAsync(file, TestContext.Current.CancellationToken));
+            Assert.Null(await hlsService.TryParseHlsMediaPlaylistFromFileAsync(file, TestContext.Current.CancellationToken));
+        }
+
+        [Fact]
+        public async Task TryParsePlaylistFromFileAsync_ReadsOnlyTheStartOfAFileThatIsNotAPlaylist()
+        {
+            // Setup.
+            //a video of 10 MB, whose bytes are downloaded as they are read
+            List<CountedReadStream> streams = [];
+            var file = new FileBase(
+                10_000_000,
+                "video.mp4",
+                new StreamUFile(new BasicUUri("https://example.com/video.mp4"), () =>
+                {
+                    streams.Add(new CountedReadStream(new byte[10_000_000]));
+                    return streams[^1];
+                }),
+                null);
+            var hlsService = new HlsService(uFileProvider);
+
+            // Action.
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(file, TestContext.Current.CancellationToken);
+            var mediaPlaylist = await hlsService.TryParseHlsMediaPlaylistFromFileAsync(file, TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Null(masterPlaylist);
+            Assert.Null(mediaPlaylist);
+            Assert.Equal(2, streams.Count);
+            Assert.All(streams, stream => Assert.InRange(stream.ReadBytes, 1, 10_000));
+            Assert.All(streams, stream => Assert.False(stream.CanRead)); //and the download is closed
         }
 
         // Helpers.
@@ -1512,6 +1775,10 @@ namespace Etherna.Sdk.Tools.Video.Services
         private string GetRelativePathHelper(FileBase file) =>
             Path.GetRelativePath(directory, file.UUri.OriginalUri).Replace(Path.DirectorySeparatorChar, '/');
 
+        private async Task<HlsMediaPlaylist> ParseMediaPlaylistHelper(FileBase playlistFile) =>
+            await new HlsService(uFileProvider).TryParseHlsMediaPlaylistFromFileAsync(playlistFile) ??
+            throw new InvalidOperationException("Not a media playlist");
+
         private async Task<HlsVideoEncoding> ParseLocalMasterPlaylistHelper(string masterPlaylistText)
         {
             var hlsService = new HlsService(uFileProvider);
@@ -1520,7 +1787,6 @@ namespace Etherna.Sdk.Tools.Video.Services
                 throw new InvalidOperationException("Not a master playlist");
 
             return await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-                TimeSpan.FromSeconds(12),
                 masterFile,
                 null,
                 masterPlaylist,

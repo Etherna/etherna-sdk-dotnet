@@ -24,24 +24,47 @@ namespace Etherna.Sdk.Tools.Video.Services
 {
     public interface IHlsService
     {
+        /// <summary>
+        /// Build the encoding of a master playlist, with the files that its playlists list. Its duration is the one of its
+        /// longest variant
+        /// </summary>
+        /// <exception cref="FormatException">A playlist is not valid</exception>
         Task<HlsVideoEncoding> ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-            TimeSpan duration,
             FileBase masterFile,
             SwarmAddress? masterSwarmAddress,
             HlsMasterPlaylist masterPlaylist,
             IReadOnlyChunkStore chunkStore,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Build a variant from its playlist alone, with the files that it lists
+        /// </summary>
         Task<HlsVideoVariant> ParseVideoVariantFromHlsStreamPlaylistFileAsync(
             FileBase streamPlaylistFile,
             SwarmAddress? streamPlaylistSwarmAddress,
+            HlsMediaPlaylist streamPlaylist,
             int height,
             int width,
             string? codecs,
             IReadOnlyChunkStore chunkStore,
             CancellationToken cancellationToken = default);
-        
+
+        /// <summary>
+        /// Read a master playlist. Of a file that is not a playlist, only the start is read
+        /// </summary>
+        /// <returns>The playlist, null when the file is a media playlist, or not a playlist</returns>
+        /// <exception cref="FormatException">The playlist is not valid</exception>
         Task<HlsMasterPlaylist?> TryParseHlsMasterPlaylistFromFileAsync(
+            FileBase hlsPlaylist,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Read a media playlist, of a variant stream or of a rendition. Of a file that is not a playlist, only the start
+        /// is read
+        /// </summary>
+        /// <returns>The playlist, null when the file is a master playlist, or not a playlist</returns>
+        /// <exception cref="FormatException">The playlist is not valid</exception>
+        Task<HlsMediaPlaylist?> TryParseHlsMediaPlaylistFromFileAsync(
             FileBase hlsPlaylist,
             CancellationToken cancellationToken = default);
     }

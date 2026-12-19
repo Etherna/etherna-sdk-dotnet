@@ -40,7 +40,6 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         // Methods.
         public async Task<HlsVideoEncoding> ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-            TimeSpan duration,
             FileBase masterFile,
             SwarmAddress? masterSwarmAddress,
             HlsMasterPlaylist masterPlaylist,
@@ -60,6 +59,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                 cancellationToken).ConfigureAwait(false);
 
             // Build video variants from streams on master playlist.
+            //they are the same video, whose durations can differ by some frames
+            var duration = TimeSpan.Zero;
             List<HlsVideoVariant> variants = [];
             for (var i = 0; i < masterPlaylist.Streams.Count; i++)
             {
@@ -78,11 +79,16 @@ namespace Etherna.Sdk.Tools.Video.Services
                     cancellationToken).ConfigureAwait(false);
                 
                 // Parse stream playlist.
+                var streamPlaylist = await ParseMediaPlaylistAsync(
+                    streamPlaylistFile,
+                    cancellationToken).ConfigureAwait(false);
+                duration = TimeSpan.FromTicks(Math.Max(duration.Ticks, streamPlaylist.Duration.Ticks));
                 variants.Add(new HlsVideoVariant(
                     streamPlaylistFile,
                     await BuildMediaFilesAsync(
                         streamPlaylistFile,
                         streamSwarmAddress,
+                        streamPlaylist,
                         manifest,
                         cancellationToken).ConfigureAwait(false),
                     height,
@@ -119,6 +125,9 @@ namespace Etherna.Sdk.Tools.Video.Services
                     await BuildMediaFilesAsync(
                         renditionPlaylistFile,
                         renditionSwarmAddress,
+                        await ParseMediaPlaylistAsync(
+                            renditionPlaylistFile,
+                            cancellationToken).ConfigureAwait(false),
                         manifest,
                         cancellationToken).ConfigureAwait(false)));
             }
@@ -134,12 +143,14 @@ namespace Etherna.Sdk.Tools.Video.Services
         public async Task<HlsVideoVariant> ParseVideoVariantFromHlsStreamPlaylistFileAsync(
             FileBase streamPlaylistFile,
             SwarmAddress? streamPlaylistSwarmAddress,
+            HlsMediaPlaylist streamPlaylist,
             int height,
             int width,
             string? codecs,
             IReadOnlyChunkStore chunkStore,
             CancellationToken cancellationToken = default)
         {
+            ArgumentNullException.ThrowIfNull(streamPlaylist);
             ArgumentNullException.ThrowIfNull(streamPlaylistFile);
 
             return new HlsVideoVariant(
@@ -147,6 +158,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 await BuildMediaFilesAsync(
                     streamPlaylistFile,
                     streamPlaylistSwarmAddress,
+                    streamPlaylist,
                     await BuildManifestAsync(
                         streamPlaylistSwarmAddress,
                         chunkStore,
@@ -163,11 +175,21 @@ namespace Etherna.Sdk.Tools.Video.Services
         {
             ArgumentNullException.ThrowIfNull(hlsPlaylist);
 
-            // A master playlist lists its variant streams, which a media playlist can't carry (RFC 8216, 4.3.4).
-            return HlsPlaylistParser.TryParseMasterPlaylist(
-                await hlsPlaylist.ReadToStringAsync(cancellationToken).ConfigureAwait(false),
-                out var masterPlaylist) ?
+            return await TryReadPlaylistTextAsync(hlsPlaylist, cancellationToken).ConfigureAwait(false) is { } text &&
+                HlsPlaylistParser.TryParseMasterPlaylist(text, out var masterPlaylist) ?
                 masterPlaylist :
+                null;
+        }
+
+        public async Task<HlsMediaPlaylist?> TryParseHlsMediaPlaylistFromFileAsync(
+            FileBase hlsPlaylist,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(hlsPlaylist);
+
+            return await TryReadPlaylistTextAsync(hlsPlaylist, cancellationToken).ConfigureAwait(false) is { } text &&
+                HlsPlaylistParser.TryParseMediaPlaylist(text, out var mediaPlaylist) ?
+                mediaPlaylist :
                 null;
         }
 
@@ -202,14 +224,15 @@ namespace Etherna.Sdk.Tools.Video.Services
         private async Task<FileBase[]> BuildMediaFilesAsync(
             FileBase playlistFile,
             SwarmAddress? playlistSwarmAddress,
+            HlsMediaPlaylist playlist,
             ReferencedMantarayManifest? manifest,
             CancellationToken cancellationToken)
         {
-            var playlistDirectory = GetPlaylistDirectory(playlistFile.UUri);
-            var (fileUris, hasSegments) = HlsPlaylistParser.ParseMediaPlaylist(
-                await playlistFile.ReadToStringAsync(cancellationToken).ConfigureAwait(false));
-            if (!hasSegments)
+            if (playlist.Segments.Count == 0)
                 throw new InvalidOperationException("The media playlist lists no segment");
+
+            var playlistDirectory = GetPlaylistDirectory(playlistFile.UUri);
+            var fileUris = playlist.FileUris;
 
             //the first file that can't be read stops the reading of the others
             var files = new FileBase[fileUris.Count];
@@ -276,5 +299,18 @@ namespace Etherna.Sdk.Tools.Video.Services
                 UUriKind.OnlineAbsolute),
             _ => throw new InvalidOperationException()
         };
+
+        private async Task<HlsMediaPlaylist> ParseMediaPlaylistAsync(
+            FileBase playlistFile,
+            CancellationToken cancellationToken) =>
+            await TryParseHlsMediaPlaylistFromFileAsync(playlistFile, cancellationToken).ConfigureAwait(false) ??
+            throw new FormatException($"The file {playlistFile.FileName} of the master playlist is not a media playlist");
+
+        private static async Task<string?> TryReadPlaylistTextAsync(FileBase file, CancellationToken cancellationToken)
+        {
+            var stream = await file.ReadToStreamAsync(cancellationToken).ConfigureAwait(false);
+            await using (stream.ConfigureAwait(false))
+                return await HlsPlaylistParser.TryReadTextAsync(stream, cancellationToken).ConfigureAwait(false);
+        }
     }
 }
