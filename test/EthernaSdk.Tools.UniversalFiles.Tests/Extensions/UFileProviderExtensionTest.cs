@@ -100,6 +100,56 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
         }
 
         [Fact]
+        public async Task BuildFileAsync_ResolvesTheReferenceInTheGivenManifest()
+        {
+            // Setup.
+            //a local file, and the same one on Swarm
+            var chunkStore = new MemoryChunkStore();
+            var reference = await UploadManifestHelper(chunkStore);
+            var manifest = await ReferencedMantarayManifest.BuildNewAsync(
+                reference,
+                chunkStore,
+                cancellationToken: TestContext.Current.CancellationToken);
+            var swarmUFileProvider = BuildSwarmUFileProviderHelper(new MemoryChunkStore(), 100);
+
+            // Action.
+            var localFile = await uFileProvider.BuildFileAsync(
+                new BasicUUri(await CreateLocalFileHelper("local.ts", 50), UUriKind.LocalAbsolute),
+                SwarmFilePath,
+                manifest,
+                TestContext.Current.CancellationToken);
+            var swarmFile = await swarmUFileProvider.BuildFileAsync(
+                new SwarmUUri(new SwarmAddress(reference, SwarmFilePath)),
+                SwarmFilePath,
+                manifest,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            //the one on Swarm has its name from the same manifest: the client of its provider has none
+            Assert.Equal(("local.ts", 50, (SwarmReference?)SwarmFileReference), (localFile.FileName, localFile.ByteSize, localFile.SwarmReference));
+            Assert.Equal(("segment0.ts", 100, (SwarmReference?)SwarmFileReference), (swarmFile.FileName, swarmFile.ByteSize, swarmFile.SwarmReference));
+        }
+
+        [Fact]
+        public async Task BuildFileAsync_ThrowsWithAManifestThatIsNotTheOneOfASwarmFile()
+        {
+            // Setup.
+            //the same path in another manifest would give the reference of another file
+            var chunkStore = new MemoryChunkStore();
+            var manifest = await ReferencedMantarayManifest.BuildNewAsync(
+                await UploadManifestHelper(chunkStore),
+                chunkStore,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            // Assert.
+            await Assert.ThrowsAsync<ArgumentException>(() => BuildSwarmUFileProviderHelper(chunkStore, 100).BuildFileAsync(
+                new SwarmUUri(new SwarmAddress(SwarmFileReference, SwarmFilePath)),
+                SwarmFilePath,
+                manifest,
+                TestContext.Current.CancellationToken));
+        }
+
+        [Fact]
         public async Task BuildFileAsync_ThrowsWhenTheFileDoesNotExist()
         {
             // Setup.

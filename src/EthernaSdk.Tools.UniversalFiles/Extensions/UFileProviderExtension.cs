@@ -13,6 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.SwarmSdk;
+using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
 using System;
@@ -59,14 +60,52 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             IReadOnlyChunkStore chunkStore,
             CancellationToken cancellationToken = default)
         {
-            var file = await fileProvider.BuildFileAsync(uuri, cancellationToken).ConfigureAwait(false);
-            if (swarmAddress is not null)
-                file.SwarmReference = (await SwarmUFile.ResolveResourceInfoAsync(
-                    swarmAddress.Value,
-                    chunkStore,
-                    cancellationToken).ConfigureAwait(false)).Reference;
+            return swarmAddress is null ?
+                await fileProvider.BuildFileAsync(uuri, cancellationToken).ConfigureAwait(false) :
+                await fileProvider.BuildFileAsync(
+                    uuri,
+                    swarmAddress.Value.Path,
+                    await ReferencedMantarayManifest.BuildNewAsync(
+                        swarmAddress.Value.Reference,
+                        chunkStore,
+                        cancellationToken: cancellationToken).ConfigureAwait(false),
+                    cancellationToken).ConfigureAwait(false);
+        }
 
-            return file;
+        /// <summary>
+        /// Build a file from its uri, and from its path in a manifest, where its reference is resolved. The manifest
+        /// keeps its nodes: the files built with the same one, also at the same time, read each node once.
+        /// </summary>
+        /// <param name="fileProvider">The file provider</param>
+        /// <param name="uuri">The uri of the file</param>
+        /// <param name="manifestPath">The path of the file in the manifest</param>
+        /// <param name="manifest">The manifest. For a file read from Swarm, the one of its uri</param>
+        /// <param name="cancellationToken">The cancellation token</param>
+        /// <returns>The file, with its reference on Swarm</returns>
+        /// <exception cref="ArgumentException">The file is read from Swarm, in another manifest</exception>
+        public static async Task<FileBase> BuildFileAsync(
+            this IUFileProvider fileProvider,
+            UUri uuri,
+            string manifestPath,
+            ReferencedMantarayManifest manifest,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(fileProvider);
+            ArgumentNullException.ThrowIfNull(manifest);
+            ArgumentNullException.ThrowIfNull(uuri);
+
+            var uFile = fileProvider.BuildNewUFile(uuri);
+            var byteSize = await uFile.GetByteSizeAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            var fileName = (uFile is SwarmUFile swarmUFile ?
+                await swarmUFile.TryGetFileNameAsync(manifest, cancellationToken).ConfigureAwait(false) :
+                await uFile.TryGetFileNameAsync(cancellationToken: cancellationToken).ConfigureAwait(false)) ??
+                throw new InvalidOperationException($"Can't get file name from {uuri.OriginalUri}");
+            var resourceInfo = await SwarmUFile.ResolveResourceInfoAsync(
+                manifestPath,
+                manifest,
+                cancellationToken).ConfigureAwait(false);
+
+            return new FileBase(byteSize, fileName, uFile, resourceInfo.Reference);
         }
 
         /// <summary>
