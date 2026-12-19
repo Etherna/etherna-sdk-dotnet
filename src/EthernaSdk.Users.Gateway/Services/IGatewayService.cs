@@ -72,7 +72,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="reference">Swarm content reference</param>
         /// <param name="redundancyLevel"></param>
         /// <returns>Whether the node found the content to pin</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<bool> CreatePinAsync(
             SwarmReference reference,
             RedundancyLevel? redundancyLevel = null,
@@ -90,7 +90,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
 
         /// <summary>Unpin the root hash with the given reference</summary>
         /// <param name="reference">Swarm content reference</param>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task DeletePinAsync(
             SwarmReference reference,
             CancellationToken cancellationToken = default);
@@ -99,7 +99,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="batchId">Batch ID to dilute</param>
         /// <param name="depth">New batch depth. Must be higher than the previous depth.</param>
         /// <returns>Returns the tx hash updating the postage batch</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<EthTxHash> DilutePostageBatchAsync(
             PostageBatchId batchId,
             int depth,
@@ -122,7 +122,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
 
         /// <summary>Get the list of pinned root hash references</summary>
         /// <returns>List of pinned references</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmReference[]> GetAllPinsAsync(CancellationToken cancellationToken = default);
 
         /// <summary>Get referenced data</summary>
@@ -131,7 +131,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="redundancyStrategy">Specify the retrieve strategy on redundant data. The numbers stand for NONE, DATA, PROX and RACE, respectively. Strategy NONE means no prefetching takes place. Strategy DATA means only data chunks are prefetched. Strategy PROX means only chunks that are close to the node are prefetched. Strategy RACE means all chunks are prefetched: n data chunks and k parity chunks. The first n chunks to arrive are used to reconstruct the file. Multiple strategies can be used in a fallback cascade if the swarm redundancy fallback mode is set to true. The default strategy is NONE, DATA, falling back to PROX, falling back to RACE</param>
         /// <param name="redundancyFallbackMode">Specify if the retrieve strategies (chunk prefetching on redundant data) are used in a fallback cascade. The default is true.</param>
         /// <returns>Retrieved content specified by reference</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<Stream> GetBytesAsync(
             SwarmReference reference,
             RedundancyLevel? redundancyLevel = null,
@@ -144,19 +144,19 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// </summary>
         /// <param name="reference">Swarm content reference</param>
         /// <returns>The headers the node answers about the content</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmResponseHeaders> GetBytesHeadersAsync(
             SwarmReference reference,
             CancellationToken cancellationToken = default);
 
         /// <summary>Get chain state</summary>
         /// <returns>Chain State</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<ChainState> GetChainStateAsync(CancellationToken cancellationToken = default);
 
         /// <summary>Get Chunk</summary>
         /// <returns>Retrieved chunk content</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmChunk> GetChunkAsync(
             SwarmHash hash,
             SwarmChunkBmt swarmChunkBmt,
@@ -164,7 +164,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
 
         /// <summary>Get Chunk</summary>
         /// <returns>Retrieved chunk content</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<Stream> GetChunkStreamAsync(
             SwarmHash hash,
             CancellationToken cancellationToken = default);
@@ -182,7 +182,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="redundancyFallbackMode">Specify if the retrieve strategies (chunk prefetching on redundant data) are used in a fallback cascade. The default is true.</param>
         /// <param name="swarmChunkRetrievalTimeout">Specify the timeout for chunk retrieval. The default is 30 seconds.</param>
         /// <returns>Ok</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<FileResponse> GetFileAsync(
             SwarmAddress address,
             RedundancyLevel? redundancyLevel = null,
@@ -195,38 +195,44 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// </summary>
         /// <returns></returns>
         /// <returns>Returns a dictionary with owner as keys, and enumerable of currently valid owned postage batches as values.</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<(PostageBatch PostageBatch, EthAddress Owner)[]> GetGlobalValidPostageBatchesAsync(CancellationToken cancellationToken = default);
 
         /// <summary>Get health of node</summary>
         /// <returns>Health State of node</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<Health> GetHealthAsync(CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Get information about the node
         /// </summary>
         /// <returns>Information about the node</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<NodeInfo> GetNodeInfoAsync(CancellationToken cancellationToken = default);
 
         /// <summary>Get all owned postage batches by this node</summary>
         /// <returns>List of all owned postage batches, each with the error the gateway reports when its owner node could not answer</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred</exception>
         Task<PostageBatchResponse[]> GetOwnedPostageBatchesAsync(CancellationToken cancellationToken = default);
 
         /// <summary>Get pinning status of the root hash with the given reference</summary>
         /// <param name="reference">Swarm content reference</param>
         /// <returns>Reference of the pinned root hash</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<PinStatus> GetPinStatusAsync(
             SwarmReference reference,
             CancellationToken cancellationToken = default);
 
         /// <summary>Get an individual postage batch status</summary>
+        /// <remarks>
+        /// A batch just bought, that the node knows but doesn't give as usable yet, is returned with
+        /// <see cref="PostageBatch.Exists"/> true and <see cref="PostageBatch.IsUsable"/> false: its
+        /// <see cref="PostageBatch.Amount"/> and <see cref="PostageBatch.Depth"/> are null, and its other values are
+        /// the default ones.
+        /// </remarks>
         /// <param name="batchId">Swarm address of the stamp</param>
         /// <returns>Returns an individual postage batch state, with the error the gateway reports when its owner node could not answer</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<PostageBatchResponse> GetPostageBatchAsync(
             PostageBatchId batchId,
             CancellationToken cancellationToken = default);
@@ -234,7 +240,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <summary>Get extended bucket data of a batch</summary>
         /// <param name="batchId">Swarm address of the stamp</param>
         /// <returns>Returns extended bucket data of the provided batch ID</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<PostageBucketsStatus> GetPostageBatchBucketsAsync(
             PostageBatchId batchId,
             CancellationToken cancellationToken = default);
@@ -255,7 +261,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// </summary>
         /// <param name="hash">Swarm hash of chunk</param>
         /// <returns>Chunk exists</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<bool> IsChunkExistingAsync(
             SwarmHash hash,
             CancellationToken cancellationToken = default);
@@ -264,7 +270,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="batchId">Batch ID to top up</param>
         /// <param name="amount">Amount of BZZ per chunk to top up to an existing postage batch.</param>
         /// <returns>Returns the tx hash updating the postage batch</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<EthTxHash> TopUpPostageBatchAsync(
             PostageBatchId batchId, 
             BzzValue amount,
@@ -279,7 +285,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="after">Start index (default: 0)</param>
         /// <param name="type">Feed indexing scheme (default: sequence)</param>
         /// <returns>Latest feed update</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<FileResponse?> TryGetFeedAsync(
             EthAddress owner,
             SwarmFeedTopic topic,
@@ -297,7 +303,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// </summary>
         /// <param name="address">Swarm address of chunk</param>
         /// <returns>The headers the node answers about the file, or null if the node doesn't find it</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmResponseHeaders?> TryGetFileHeadersAsync(
             SwarmAddress address,
             RedundancyLevel? redundancyLevel = null,
@@ -328,7 +334,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="redundancyLevel"></param>
         /// <param name="cancellationToken"></param>
         /// <returns>Content reference</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmReference> UploadBytesAsync(
             Stream body,
             PostageBatchId batchId,
@@ -345,7 +351,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="tagId">Associate upload with an existing Tag UID</param>
         /// <param name="cancellationToken"></param>
         /// <returns>Content reference</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmHash> UploadChunkAsync(
             Stream chunkData,
             PostageBatchId? batchId,
@@ -359,7 +365,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="tagId">Associate upload with an existing Tag UID</param>
         /// <param name="cancellationToken"></param>
         /// <returns>Content reference</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmHash> UploadChunkAsync(
             SwarmCac chunk,
             PostageBatchId? batchId,
@@ -380,7 +386,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="swarmActHistoryAddress"></param>
         /// <param name="cancellationToken"></param>
         /// <returns>Content reference</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmReference> UploadDirectoryAsync(
             string directoryPath,
             PostageBatchId batchId,
@@ -397,7 +403,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="batchId">ID of Postage Batch that is used to upload data with</param>
         /// <param name="pin">Represents if the uploaded data should be also locally pinned on the node.</param>
         /// <returns>Reference hash</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmHash> UploadFeedManifestAsync(
             SwarmFeedBase feed,
             PostageBatchId batchId,
@@ -420,7 +426,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="redundancyLevel">Add redundancy to the data being uploaded so that downloaders can download it with better UX. 0 value is default and does not add any redundancy to the file.</param>
         /// <param name="cancellationToken"></param>
         /// <returns>Content reference</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmReference> UploadFileAsync(
             Stream content,
             PostageBatchId batchId,
@@ -439,7 +445,7 @@ namespace Etherna.Sdk.Users.Gateway.Services
         /// <param name="soc">Single owner chunk</param>
         /// <param name="batchId"></param>
         /// <returns>Reference hash</returns>
-        /// <exception cref="BeeNetApiException">A server side error occurred.</exception>
+        /// <exception cref="Etherna.SwarmSdk.Exceptions.SwarmSdkApiException">A server side error occurred.</exception>
         Task<SwarmHash> UploadSocAsync(
             SwarmSoc soc,
             PostageBatchId? batchId,
