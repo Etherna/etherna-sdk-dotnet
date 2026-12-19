@@ -489,6 +489,11 @@ Console.WriteLine(localFile.FileUri.UriKind);    // Relative: local or online, n
 Console.WriteLine(onlineFile.FileUri.UriKind);   // OnlineAbsolute
 Console.WriteLine(swarmFile.FileUri.UriKind);    // OnlineAbsolute
 
+// A uri written by a user can be any of them: an address on Swarm has its scheme, bzz://REFERENCE[/PATH].
+// ToString gives the uri back as the user writes it.
+if (UUri.TryParse(args[0], out var userUri))
+    Console.WriteLine($"{userUri} is {(userUri is SwarmUUri ? "on Swarm" : "a path or a url")}");
+
 // A relative uri can't be read until something tells where it lives: restrict the allowed kinds.
 if (await localFile.ExistsAsync(allowedUriKinds: UUriKind.Local))
 {

@@ -12,8 +12,10 @@
 // You should have received a copy of the GNU Lesser General Public License along with Etherna SDK .Net.
 // If not, see <https://www.gnu.org/licenses/>.
 
+using Etherna.SwarmSdk.Models;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace Etherna.Sdk.Tools.UniversalFiles
 {
@@ -40,6 +42,33 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         [SuppressMessage("Design", "CA1056:URI-like properties should not be strings")]
         public string OriginalUri { get; }
         public UUriKind UriKind { get; }
+
+        // Static methods.
+        /// <summary>
+        /// Read a uri whose type is not known, as one that a user writes: an address on Swarm with its scheme,
+        /// <c>bzz://REFERENCE[/PATH]</c>, and otherwise a path or a url. Without the scheme an address is a path: it can't
+        /// be told from a relative one.
+        /// </summary>
+        /// <param name="uri">The uri</param>
+        /// <param name="uuri">A <see cref="SwarmUUri"/> or a <see cref="BasicUUri"/>, with every kind it can be. Null when
+        /// the uri is not valid</param>
+        /// <returns>False when the uri is blank, or has the scheme of Swarm and no valid address after it</returns>
+        public static bool TryParse([NotNullWhen(true)] string? uri, [NotNullWhen(true)] out UUri? uuri)
+        {
+            if (string.IsNullOrWhiteSpace(uri))
+                uuri = null;
+            else if (uri.StartsWith(SwarmUUri.SchemePrefix, StringComparison.OrdinalIgnoreCase))
+                uuri = SwarmAddress.TryParse(
+                    uri[SwarmUUri.SchemePrefix.Length..],
+                    CultureInfo.InvariantCulture,
+                    out var address) ?
+                    new SwarmUUri(address) :
+                    null;
+            else
+                uuri = new BasicUUri(uri);
+
+            return uuri is not null;
+        }
 
         // Methods.
         public override bool Equals(object? obj)
@@ -110,6 +139,12 @@ namespace Etherna.Sdk.Tools.UniversalFiles
              */
             return UriToAbsoluteUri(OriginalUri, baseDirectory, actualAllowedUriKinds);
         }
+
+        /// <summary>
+        /// The uri as a user writes it, which <see cref="TryParse"/> reads: <see cref="OriginalUri"/>, with the scheme of
+        /// Swarm before an address. A url has here the credentials it carries, as in <see cref="OriginalUri"/>
+        /// </summary>
+        public override string ToString() => OriginalUri;
 
         /// <summary>
         /// Get parent directory as an absolute uri

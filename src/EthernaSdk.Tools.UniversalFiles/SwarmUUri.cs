@@ -25,6 +25,9 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         UUriKind allowedUriKinds = UUriKind.All)
         : UUri(uri.ToString(), GetUriKind(uri.ToString()) & allowedUriKinds)
     {
+        // Consts.
+        internal const string SchemePrefix = "bzz://";
+
         // Public static methods.
         /// <summary>
         /// Combine Swarm uris as a base and the uris relative to it: a relative uri is appended to the directory of
@@ -61,9 +64,17 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         /// Build a Swarm uri with every uri kind allowed, the default of the constructor. A uri restricted to some
         /// kinds is built with the constructor.
         /// </summary>
-        /// <param name="uri">The Swarm uri</param>
+        /// <param name="uri">The Swarm uri. An address can have its scheme, <c>bzz://</c></param>
         /// <returns>The uri, with the kind it is</returns>
-        public static SwarmUUri FromString(string uri) => new(uri);
+        /// <exception cref="ArgumentException">The uri has the scheme, and no valid address after it</exception>
+        public static SwarmUUri FromString(string uri)
+        {
+            ArgumentNullException.ThrowIfNull(uri);
+
+            return uri.StartsWith(SchemePrefix, StringComparison.OrdinalIgnoreCase) ?
+                new SwarmUUri(new SwarmAddress(uri[SchemePrefix.Length..])) :
+                new SwarmUUri(uri);
+        }
 
         public static UUriKind GetUriKind(string uri)
         {
@@ -79,6 +90,12 @@ namespace Etherna.Sdk.Tools.UniversalFiles
         /// to a <see cref="SwarmUri"/> too, but C# doesn't chain two user-defined conversions.
         /// </summary>
         public static implicit operator SwarmUUri(string uri) => FromString(uri);
+
+        // Methods.
+        public override string ToString() =>
+            UriKind == UUriKind.OnlineAbsolute ? //a relative uri has no scheme
+                SchemePrefix + OriginalUri :
+                OriginalUri;
 
         // Protected methods.
         protected internal override UUriKind GetUriKindHelper(string uri) => GetUriKind(uri);

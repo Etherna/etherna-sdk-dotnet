@@ -12,6 +12,7 @@
 // You should have received a copy of the GNU Lesser General Public License along with Etherna SDK .Net.
 // If not, see <https://www.gnu.org/licenses/>.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Xunit;
@@ -76,6 +77,28 @@ namespace Etherna.Sdk.Tools.UniversalFiles
 
             Assert.Equal(test.ExpectedResult, result);
         }
+
+        [Fact]
+        public void FromString_ReadsTheUriFromItsString()
+        {
+            // Setup.
+            var address = new SwarmUUri($"{Reference}/dir/file.txt");
+            var relativeUri = new SwarmUUri("dir/file.txt");
+
+            // Assert.
+            //an address has its scheme, that a relative uri hasn't
+            Assert.Equal($"bzz://{Reference}/dir/file.txt", address.ToString());
+            Assert.Equal(address, SwarmUUri.FromString(address.ToString()));
+            Assert.Equal(address, SwarmUUri.FromString(address.OriginalUri));
+            Assert.Equal("dir/file.txt", relativeUri.ToString());
+            Assert.Equal(relativeUri, SwarmUUri.FromString(relativeUri.ToString()));
+        }
+
+        [Theory]
+        [InlineData("bzz://")]
+        [InlineData("bzz://file.txt")]
+        public void FromString_RefusesTheSchemeWithoutAnAddress(string uri) =>
+            Assert.ThrowsAny<ArgumentException>(() => SwarmUUri.FromString(uri));
 
         [Theory]
         [InlineData("file.txt", Reference, $"{Reference}/file.txt")]
