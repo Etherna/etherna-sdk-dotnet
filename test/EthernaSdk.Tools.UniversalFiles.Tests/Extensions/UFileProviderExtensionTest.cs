@@ -13,10 +13,12 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.SwarmSdk;
+using Etherna.SwarmSdk.Chunks;
 using Etherna.SwarmSdk.Hashing;
 using Etherna.SwarmSdk.Hashing.Postage;
 using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
+using Etherna.SwarmSdk.Services;
 using Etherna.SwarmSdk.Stores;
 using Moq;
 using System;
@@ -24,6 +26,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -180,6 +183,96 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             Assert.Equal(new SwarmUUri(swarmAddress, UUriKind.OnlineAbsolute), file.UUri);
         }
 
+        [Theory]
+        [InlineData("", "index.html", "the index of the root")]
+        [InlineData("/", "index.html", "the index of the root")]
+        [InlineData("docs", "index.html", "the index of docs")]
+        [InlineData("docs/", "index.html", "the index of docs")]
+        [InlineData("docs/page.html", "page.html", "a page of docs")]
+        public async Task BuildSwarmFileAsync_BuildsTheFileThatTheNodeGivesAtTheAddress(
+            string path,
+            string expectedFileName,
+            string expectedContent)
+        {
+            // Setup.
+            //the node gives the index document of a directory, as to a browser
+            foreach (var (filePath, content) in new[]
+                     {
+                         ("docs/index.html", "the index of docs"),
+                         ("docs/page.html", "a page of docs"),
+                         ("index.html", "the index of the root")
+                     })
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(directory, filePath))!);
+                await File.WriteAllTextAsync(Path.Combine(directory, filePath), content, TestContext.Current.CancellationToken);
+            }
+            var chunkStore = new MemoryChunkStore();
+            var reference = (await new ChunkService().UploadDirectoryAsync(
+                directory,
+                new Hasher(),
+                "index.html",
+                chunkStore: chunkStore,
+                cancellationToken: TestContext.Current.CancellationToken)).Reference;
+
+            // Action.
+            var file = await BuildSwarmUFileProviderHelper(chunkStore, 100).BuildSwarmFileAsync(
+                new SwarmAddress(reference, path),
+                chunkStore,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal(expectedFileName, file.FileName);
+            Assert.Equal(expectedContent, await ReadSwarmTextHelper(chunkStore, file.SwarmReference!.Value));
+        }
+
+        [Fact]
+        public async Task BuildSwarmFileAsync_BuildsTheOnlyFileOfAnUpload()
+        {
+            // Setup.
+            var chunkStore = new MemoryChunkStore();
+            var reference = (await new ChunkService().UploadSingleFileAsync(
+                Encoding.UTF8.GetBytes("the video"),
+                "video/mp4",
+                "video.mp4",
+                new Hasher(),
+                chunkStore: chunkStore,
+                cancellationToken: TestContext.Current.CancellationToken)).Reference;
+
+            // Action.
+            var file = await BuildSwarmUFileProviderHelper(chunkStore, 100).BuildSwarmFileAsync(
+                new SwarmAddress(reference),
+                chunkStore,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal("video.mp4", file.FileName);
+            Assert.Equal("the video", await ReadSwarmTextHelper(chunkStore, file.SwarmReference!.Value));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("error.html")]
+        public async Task BuildSwarmFileAsync_ThrowsWhenTheManifestHasNoFileAtThePath(string? errorFileName)
+        {
+            // Setup.
+            //the error document is what the node shows in place of the file, not the file
+            await File.WriteAllTextAsync(Path.Combine(directory, "error.html"), "not found", TestContext.Current.CancellationToken);
+            var chunkStore = new MemoryChunkStore();
+            var reference = (await new ChunkService().UploadDirectoryAsync(
+                directory,
+                new Hasher(),
+                errorFilename: errorFileName,
+                chunkStore: chunkStore,
+                cancellationToken: TestContext.Current.CancellationToken)).Reference;
+
+            // Assert.
+            await Assert.ThrowsAsync<KeyNotFoundException>(
+                () => BuildSwarmUFileProviderHelper(chunkStore, 100).BuildSwarmFileAsync(
+                    new SwarmAddress(reference, "missing.html"),
+                    chunkStore,
+                    TestContext.Current.CancellationToken));
+        }
+
         // Helpers.
         private static UFileProvider BuildSwarmUFileProviderHelper(IReadOnlyChunkStore chunkStore, long fileByteSize)
         {
@@ -218,6 +311,18 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
             var filePath = Path.Combine(directory, fileName);
             await File.WriteAllBytesAsync(filePath, new byte[byteSize]);
             return filePath;
+        }
+
+        private static async Task<string> ReadSwarmTextHelper(IReadOnlyChunkStore chunkStore, SwarmReference reference)
+        {
+            await using var stream = await ChunkDataStream.BuildNewAsync(
+                reference,
+                chunkStore,
+                RedundancyLevel.None,
+                RedundancyStrategy.Data,
+                false);
+            using var reader = new StreamReader(stream);
+            return await reader.ReadToEndAsync();
         }
 
         private static async Task<SwarmReference> UploadManifestHelper(IChunkStore chunkStore)

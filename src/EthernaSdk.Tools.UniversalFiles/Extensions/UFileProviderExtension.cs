@@ -13,7 +13,6 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.SwarmSdk;
-using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
 using System;
@@ -62,10 +61,10 @@ namespace Etherna.Sdk.Tools.UniversalFiles.Extensions
         {
             var file = await fileProvider.BuildFileAsync(uuri, cancellationToken).ConfigureAwait(false);
             if (swarmAddress is not null)
-                file.SwarmReference = await SwarmAddressResolver.ResolveReferenceAsync(
+                file.SwarmReference = (await SwarmUFile.ResolveResourceInfoAsync(
                     swarmAddress.Value,
                     chunkStore,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                    cancellationToken).ConfigureAwait(false)).Reference;
 
             return file;
         }
