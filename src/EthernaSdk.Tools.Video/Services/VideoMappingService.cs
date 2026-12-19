@@ -74,13 +74,21 @@ namespace Etherna.Sdk.Tools.Video.Services
                             cancellationToken).ConfigureAwait(false) ??
                         throw new InvalidOperationException("Invalid master playlist");
 
-                    videoEncoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-                        manifest.Duration,
+                    var hlsEncoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
                         masterFile,
                         masterAddress,
                         masterPlaylist,
                         chunkStore,
                         cancellationToken).ConfigureAwait(false);
+
+                    //a manifest declares the duration in whole seconds, and not always the ones of the playlists: the
+                    //rebuilt video keeps its own
+                    videoEncoding = new HlsVideoEncoding(
+                        manifest.Duration,
+                        hlsEncoding.EncodingDirectoryPath,
+                        hlsEncoding.MasterFile,
+                        hlsEncoding.Variants.Cast<HlsVideoVariant>().ToArray(),
+                        hlsEncoding.AudioRenditions.ToArray());
                     break;
                 }
                 case [VideoType.Mp4]:

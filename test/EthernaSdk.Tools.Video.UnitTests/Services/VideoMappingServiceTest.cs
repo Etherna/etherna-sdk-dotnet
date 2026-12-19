@@ -124,6 +124,23 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Fact]
+        public async Task BuildVideoAsync_KeepsTheDurationOfTheManifest()
+        {
+            // Setup.
+            //the playlists last 12 seconds
+            var (manifest, publishedManifest) = await PublishVideoHelper(isHls: true, duration: TimeSpan.FromSeconds(13));
+
+            // Action.
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Equal(manifest.Duration, video.Duration);
+        }
+
+        [Fact]
         public async Task BuildVideoAsync_RebuildsAnHlsEncodingFromItsMasterPlaylist()
         {
             // Setup.
@@ -1115,7 +1132,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishVideoHelper(
             bool isHls,
             (int Height, int Width)[]? resolutions = null,
-            bool isNsfw = false)
+            bool isNsfw = false,
+            TimeSpan? duration = null)
         {
             // Encoding.
             var encodingDirectory = Path.Combine(directory, "source", "video");
@@ -1138,7 +1156,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                         codecs: null));
 
                 videoEncoding = new HlsVideoEncoding(
-                    TimeSpan.FromSeconds(12),
+                    duration ?? TimeSpan.FromSeconds(12),
                     encodingDirectory,
                     await PublishSourceFileHelper(
                         Path.Combine("video", "master.m3u8"),

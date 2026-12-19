@@ -266,7 +266,6 @@ namespace Etherna.Sdk.AotCompatibility
                 var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile).ConfigureAwait(false) ??
                     throw new InvalidOperationException("The master playlist was not recognized.");
                 var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
-                    TimeSpan.FromSeconds(12),
                     masterFile,
                     null,
                     masterPlaylist,
@@ -274,6 +273,7 @@ namespace Etherna.Sdk.AotCompatibility
 
                 var variant = (HlsVideoVariant)encoding.Variants.Single();
                 Expect(variant is { Width: 1280, Height: 720, Codecs: "mp4a.40.2,avc1.64001f", MediaFiles.Count: 2 }, "Unexpected HLS variant.");
+                Expect(encoding.Duration == TimeSpan.FromSeconds(12.012), "Unexpected HLS duration.");
 
                 return $"variant {variant.Width}x{variant.Height} with {variant.MediaFiles.Count} media files, {variant.TotalByteSize} bytes";
             }
