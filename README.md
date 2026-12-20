@@ -64,7 +64,8 @@ need, and call it from your .NET application with sign-in and access tokens mana
   No ASP.NET dependency: usable by any kind of host.
 - **Video manifests** — build an Etherna video manifest and write it as Swarm chunks (schema version
   3.0), read a published one back with its validation errors (schema versions 1, 2 and 3), parse HLS
-  playlists into video encodings, with their variants and the audio renditions they share.
+  playlists into video encodings, with every playlist they list: their variants, the audio they share
+  or of another language, the subtitles and the i-frame streams.
 - **Video domain** — a video with its encoding, its thumbnails and its subtitles, mapped to the manifest
   that publishes it, and rebuilt from a published one with every file it leads to.
 - **Universal files** — `UUri` and `UFile` address and read a file through the same API wherever it is
@@ -402,7 +403,7 @@ reached at their uri in the manifest, their content references are not resolved,
 lead to (as the segments of an HLS stream) are not looked for. The same service writes a manifest: `CreateVideoManifestChunksAsync` serializes a
 `VideoManifest` into the chunks of a local directory, ready to be uploaded, and returns its reference.
 It writes the schema version 3.0, which only the readers that know it read: the source of an HLS video is
-its master playlist, with the variants and the audio renditions it lists and the bytes of their files, so
+its master playlist, with the variants and the audio streams it lists and the bytes of their files, so
 a player knows what a whole view weighs at each quality, and the details carry no postage batch.
 A video its author marks as not safe for work (`IsNsfw`) is marked in the preview of its manifest, the
 file the listings of an index and of a client are made of, so that they can leave it out by default

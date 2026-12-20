@@ -18,20 +18,28 @@ using System.Collections.Generic;
 namespace Etherna.Sdk.Tools.Video.Models
 {
     /// <summary>
-    /// An HLS master playlist, with its variant streams and its renditions.
+    /// An HLS master playlist, with its variant streams, its i-frame streams and its renditions.
     /// </summary>
     public sealed class HlsMasterPlaylist
     {
         // Constructor.
         internal HlsMasterPlaylist(
             HlsStreamInfo[] streams,
+            HlsStreamInfo[] iFrameStreams,
             HlsRenditionInfo[] renditions)
         {
+            IFrameStreams = Array.AsReadOnly(iFrameStreams);
             Renditions = Array.AsReadOnly(renditions);
             Streams = Array.AsReadOnly(streams);
         }
 
         // Properties.
+        /// <summary>
+        /// The i-frame streams, in the order of the playlist: each has the key frames of a variant stream, and names
+        /// no audio group
+        /// </summary>
+        public IReadOnlyList<HlsStreamInfo> IFrameStreams { get; }
+
         /// <summary>
         /// The renditions, in the order of the playlist
         /// </summary>

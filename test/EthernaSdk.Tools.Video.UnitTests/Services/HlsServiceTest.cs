@@ -381,15 +381,6 @@ namespace Etherna.Sdk.Tools.Video.Services
                         """,
                         [("streams/hd/720p.m3u8", 1280, 720)]),
 
-                    //the i-frame streams are not variants of the video
-                    new("""
-                        #EXTM3U
-                        #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
-                        720p/playlist.m3u8
-                        #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,RESOLUTION=1280x720,URI="720p/iframes.m3u8"
-                        """,
-                        [("720p/playlist.m3u8", 1280, 720)]),
-
                     //the renditions without uri have their media in the variant streams
                     new("""
                         #EXTM3U
@@ -624,6 +615,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         // Fields.
+        private static readonly Dictionary<string, (int Width, int Height)?> NoStreamResolutions = [];
+
         private readonly string directory = Directory.CreateTempSubdirectory("hls-service-test-").FullName;
         private readonly UFileProvider uFileProvider = new(new Mock<IHttpClientFactory>().Object);
 
@@ -703,9 +696,13 @@ namespace Etherna.Sdk.Tools.Video.Services
                 360p/playlist.m3u8
                 #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,AUDIO="aac"
                 720p/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=77483,CODECS="mp4a.40.2",AUDIO="aac"
+                audio/playlist.m3u8
                 """);
 
             // Assert.
+            //also when the audio is a variant stream too, with the audio alone
+            Assert.Single(encoding.AudioVariants);
             Assert.Equal(TimeSpan.FromSeconds(10), encoding.Duration);
         }
 
@@ -758,7 +755,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             //the audio rendition has its playlist, its initialization section and its segments, after the files of
             //the variants, each with its size
-            var audioRendition = Assert.Single(encoding.AudioRenditions);
+            var audioRendition = Assert.Single(encoding.Renditions);
             Assert.Equal("audio/playlist.m3u8", GetRelativePathHelper(audioRendition.PlaylistFile));
             Assert.Equal(
                 FFmpegFmp4SharedAudioEncodingFiles[1..].Select(f => (f.Path, (long)Encoding.UTF8.GetByteCount(f.Content))),
@@ -801,7 +798,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Assert.
             //it is one rendition of the encoding, that every variant plays with, whose files are counted once
-            var audioRendition = Assert.Single(encoding.AudioRenditions);
+            var audioRendition = Assert.Single(encoding.Renditions);
             Assert.All(
                 encoding.Variants.Cast<HlsVideoVariant>(),
                 variant => Assert.Same(audioRendition, variant.AudioRendition));
@@ -894,10 +891,10 @@ namespace Etherna.Sdk.Tools.Video.Services
                 audioRenditions.Select(r => r is null ? null : Path.GetDirectoryName(GetRelativePathHelper(r.PlaylistFile))));
 
             //they are the ones of the encoding, which has every rendition with a playlist
-            Assert.All(audioRenditions.OfType<HlsAudioRendition>(), r => Assert.Contains(r, encoding.AudioRenditions));
+            Assert.All(audioRenditions.OfType<HlsRendition>(), r => Assert.Contains(r, encoding.Renditions));
             Assert.Equal(
                 renditionTags.Split("URI=").Length - 1,
-                encoding.AudioRenditions.Count);
+                encoding.Renditions.Count);
         }
 
         [Theory, MemberData(nameof(ParseMasterPlaylistTests))]
@@ -922,36 +919,72 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Equal(
                 test.ExpectedStreams,
                 encoding.Variants.Select(v => (GetRelativePathHelper(v.EntryFile), v.Width, v.Height)));
-            Assert.Empty(encoding.AudioRenditions);
+            Assert.Empty(encoding.Renditions);
         }
 
         [Theory]
-        [InlineData("SUBTITLES")]
-        [InlineData("VIDEO")]
-        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_RefusesARenditionWithUriThatIsNotAudio(
-            string renditionType)
+        [InlineData("SUBTITLES", HlsRenditionType.Subtitles)]
+        [InlineData("VIDEO", HlsRenditionType.Video)]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsTheRenditionsOfAnyType(
+            string renditionTypeText,
+            HlsRenditionType expectedRenditionType)
         {
             // Setup.
-            foreach (var playlist in new[] { "alternative", "720p" })
-            {
-                await WriteFileHelper($"{playlist}/playlist.m3u8", MediaPlaylistText);
-                await WriteFileHelper($"{playlist}/segment0.ts", "segment0");
-                await WriteFileHelper($"{playlist}/segment1.ts", "segment1");
-            }
+            await WriteStreamHelper("alternative");
+            await WriteStreamHelper("720p");
 
             // Action.
             //the first rendition, an audio one without uri, has its media in the variant stream
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => ParseLocalMasterPlaylistHelper(
+            var encoding = await ParseLocalMasterPlaylistHelper(
                 $"""
                 #EXTM3U
                 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",DEFAULT=YES
-                #EXT-X-MEDIA:TYPE={renditionType},GROUP-ID="alternative",NAME="Alternative",URI="alternative/playlist.m3u8"
+                #EXT-X-MEDIA:TYPE={renditionTypeText},GROUP-ID="alternative",NAME="Italiano",LANGUAGE="it",URI="alternative/playlist.m3u8"
                 #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,AUDIO="audio"
                 720p/playlist.m3u8
-                """));
+                """);
 
             // Assert.
-            Assert.Contains("rendition 2 ", exception.Message, StringComparison.Ordinal);
+            //the rendition is of the encoding with its files, and it is not the audio of the variant
+            var rendition = Assert.Single(encoding.Renditions);
+            Assert.Equal((expectedRenditionType, "Italiano", "it"), (rendition.Type, rendition.Name, rendition.Language));
+            Assert.Equal(
+                ["alternative/playlist.m3u8", "alternative/segment0.ts", "alternative/segment1.ts"],
+                rendition.MediaFiles.Prepend(rendition.PlaylistFile).Select(GetRelativePathHelper));
+            Assert.Null(Assert.Single(encoding.Variants.Cast<HlsVideoVariant>()).AudioRendition);
+            Assert.Equal(
+                ["720p/playlist.m3u8", "alternative/playlist.m3u8"],
+                encoding.PlaylistFiles.Select(GetRelativePathHelper));
+            Assert.Equal(
+                ["720p/segment0.ts", "720p/segment1.ts", "alternative/segment0.ts", "alternative/segment1.ts"],
+                encoding.MediaFiles.Select(GetRelativePathHelper));
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_GivesTheNameAndTheLanguageOfEachAudioRendition()
+        {
+            // Setup.
+            foreach (var playlist in new[] { "720p", "en", "it" })
+                await WriteStreamHelper(playlist);
+
+            // Action.
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="en/playlist.m3u8"
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="Italiano",LANGUAGE="it",URI="it/playlist.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,AUDIO="aac"
+                720p/playlist.m3u8
+                """);
+
+            // Assert.
+            //the audio of each language is of the encoding, with what a client needs to offer it
+            Assert.Equal(
+                [
+                    (HlsRenditionType.Audio, "English", "en", "en/playlist.m3u8"),
+                    (HlsRenditionType.Audio, "Italiano", "it", "it/playlist.m3u8")
+                ],
+                encoding.Renditions.Select(r => (r.Type, r.Name!, r.Language!, GetRelativePathHelper(r.PlaylistFile))));
         }
 
         [Theory]
@@ -970,34 +1003,438 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Contains("playlist.m3u8", exception.Message, StringComparison.Ordinal);
         }
 
-        [Fact]
-        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_RefusesAStreamWithoutResolution()
+        [Theory]
+        [InlineData(",CODECS=\"mp4a.40.2\"", "mp4a.40.2")] //as FFmpeg writes it
+        [InlineData("", null)] //told by its playlist alone
+        [InlineData(",CODECS=\"avc1.42c01f\"", "avc1.42c01f")] //told by its playlist, whatever its codecs
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsAStreamWithTheAudioOfARenditionAsAnAudioVariant(
+            string codecsAttribute,
+            string? expectedCodecs)
         {
             // Setup.
             //the output of FFmpeg 9.1 with the audio in a rendition, which it lists also as a variant stream
-            foreach (var stream in new[] { "audio", "720p" })
-            {
-                await WriteFileHelper($"{stream}/playlist.m3u8", MediaPlaylistText);
-                await WriteFileHelper($"{stream}/segment0.ts", "segment0");
-                await WriteFileHelper($"{stream}/segment1.ts", "segment1");
-            }
+            await WriteStreamHelper("audio");
+            await WriteStreamHelper("720p");
 
             // Action.
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => ParseLocalMasterPlaylistHelper(
-                """
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                $"""
                 #EXTM3U
                 #EXT-X-VERSION:3
                 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_aud",NAME="audio_0",DEFAULT=YES,CHANNELS="1",URI="audio/playlist.m3u8"
-                #EXT-X-STREAM-INF:BANDWIDTH=77483,AVERAGE-BANDWIDTH=75503,CODECS="mp4a.40.2",AUDIO="group_aud"
+                #EXT-X-STREAM-INF:BANDWIDTH=77483,AVERAGE-BANDWIDTH=75503{codecsAttribute},AUDIO="group_aud"
                 audio/playlist.m3u8
 
                 #EXT-X-STREAM-INF:BANDWIDTH=7279299,AVERAGE-BANDWIDTH=7244553,RESOLUTION=1280x720,CODECS="avc1.42c01f,mp4a.40.2",AUDIO="group_aud"
                 720p/playlist.m3u8
 
+                """);
+
+            // Assert.
+            //the stream without resolution is not a variant of the video
+            var variant = Assert.Single(encoding.Variants.Cast<HlsVideoVariant>());
+            Assert.Equal(("720p/playlist.m3u8", 1280, 720), (GetRelativePathHelper(variant.EntryFile), variant.Width, variant.Height));
+
+            //it has the playlist and the files of the rendition, which are of the encoding once
+            var audioVariant = Assert.Single(encoding.AudioVariants);
+            var audioRendition = Assert.Single(encoding.Renditions);
+            Assert.Equal(expectedCodecs, audioVariant.Codecs);
+            Assert.Same(audioRendition, variant.AudioRendition);
+            Assert.Same(audioRendition.PlaylistFile, audioVariant.PlaylistFile);
+            Assert.Equal(audioRendition.MediaFiles, audioVariant.MediaFiles);
+            Assert.Equal(["720p/playlist.m3u8", "audio/playlist.m3u8"], encoding.PlaylistFiles.Select(GetRelativePathHelper));
+            Assert.Equal(
+                ["720p/segment0.ts", "720p/segment1.ts", "audio/segment0.ts", "audio/segment1.ts"],
+                encoding.MediaFiles.Select(GetRelativePathHelper));
+            Assert.Equal(GetDirectoryByteSizeHelper(), encoding.TotalByteSize);
+        }
+
+        [Theory]
+        [InlineData("mp4a.40.2")]
+        [InlineData("ac-3")]
+        [InlineData("ec-3")]
+        [InlineData("fLaC")]
+        [InlineData("Opus")]
+        [InlineData("mp4a.40.2,ec-3")]
+        [InlineData("mp4a.40.2, ac-3")]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsAStreamOfAudioCodecsAsAnAudioVariant(string codecs)
+        {
+            // Setup.
+            await WriteStreamHelper("audio-only");
+            await WriteStreamHelper("720p");
+
+            // Action.
+            //the stream is told by its codecs: what its reader knows of it is not looked for
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                $"""
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+                720p/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=77483,CODECS="{codecs}"
+                audio-only/playlist.m3u8
+                """,
+                new Dictionary<string, (int Width, int Height)?> { ["audio-only/playlist.m3u8"] = (640, 360) });
+
+            // Assert.
+            Assert.Equal(["720p/playlist.m3u8"], encoding.Variants.Select(v => GetRelativePathHelper(v.EntryFile)));
+            var audioVariant = Assert.Single(encoding.AudioVariants);
+            Assert.Equal(codecs, audioVariant.Codecs);
+            Assert.Equal(
+                ["audio-only/playlist.m3u8", "audio-only/segment0.ts", "audio-only/segment1.ts"],
+                audioVariant.MediaFiles.Prepend(audioVariant.PlaylistFile).Select(GetRelativePathHelper));
+            Assert.Empty(encoding.Renditions);
+        }
+
+        [Theory]
+        [InlineData("")] //it declares nothing of its media
+        [InlineData(",CODECS=\"avc1.64001e,mp4a.40.2\"")] //it declares a video codec
+        [InlineData(",CODECS=\"mp4a.40.2,wvtt\"")] //it declares a codec that is not known as an audio one
+        [InlineData(",CODECS=\"\"")]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_AsksItsReaderForAStreamThatDoesNotTellItsMedia(
+            string streamAttributes)
+        {
+            // Setup.
+            await WriteStreamHelper("360p");
+            await WriteStreamHelper("720p");
+
+            var masterPlaylistText =
+                $"""
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+                720p/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=1000000{streamAttributes}
+                360p/playlist.m3u8
+                """;
+
+            // Action.
+            //the resolution of the first stream is the one that it declares, whatever its reader says
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                ParseLocalMasterPlaylistHelper(
+                    masterPlaylistText,
+                    new Dictionary<string, (int Width, int Height)?> { ["720p/playlist.m3u8"] = (1920, 1080) }));
+            var videoEncoding = await ParseLocalMasterPlaylistHelper(
+                masterPlaylistText,
+                new Dictionary<string, (int Width, int Height)?>
+                {
+                    ["720p/playlist.m3u8"] = (1920, 1080),
+                    ["360p/playlist.m3u8"] = (640, 360)
+                });
+            var audioEncoding = await ParseLocalMasterPlaylistHelper(
+                masterPlaylistText,
+                new Dictionary<string, (int Width, int Height)?> { ["360p/playlist.m3u8"] = null });
+
+            // Assert.
+            //without what its reader knows, the stream is refused by its number
+            Assert.Contains("stream 2 ", exception.Message, StringComparison.Ordinal);
+
+            //with a resolution it is a variant of the video
+            Assert.Equal(
+                [("720p/playlist.m3u8", 1280, 720), ("360p/playlist.m3u8", 640, 360)],
+                videoEncoding.Variants.Select(v => (GetRelativePathHelper(v.EntryFile), v.Width, v.Height)));
+            Assert.Empty(videoEncoding.AudioVariants);
+
+            //without one it has the audio alone
+            Assert.Equal(
+                [("720p/playlist.m3u8", 1280, 720)],
+                audioEncoding.Variants.Select(v => (GetRelativePathHelper(v.EntryFile), v.Width, v.Height)));
+            Assert.Equal(
+                "360p/playlist.m3u8",
+                GetRelativePathHelper(Assert.Single(audioEncoding.AudioVariants).PlaylistFile));
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_AsksItsReaderForAStreamWithThePlaylistOfAVideoRendition()
+        {
+            // Setup.
+            await WriteStreamHelper("main");
+            await WriteStreamHelper("720p");
+
+            // Action.
+            //the stream is the default rendition of its video group, and declares no resolution: only an audio rendition
+            //tells that the stream with its playlist has the audio alone
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="angles",NAME="Main",DEFAULT=YES,URI="main/playlist.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+                720p/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,VIDEO="angles"
+                main/playlist.m3u8
                 """));
 
             // Assert.
-            Assert.Contains("stream 1 ", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("stream 2 ", exception.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_RefusesAMasterPlaylistWithoutAVideo()
+        {
+            // Setup.
+            await WriteStreamHelper("audio-only");
+
+            // Action.
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=77483,CODECS="mp4a.40.2"
+                audio-only/playlist.m3u8
+                """));
+
+            // Assert.
+            Assert.Contains("no stream with a video", exception.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsTheIFramePlaylists()
+        {
+            // Setup.
+            //the i-frame playlist lists the segments of its variant, by the part of each that holds a key frame
+            await WriteStreamHelper("720p");
+            await WriteFileHelper(
+                "720p/iframes.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-VERSION:4
+                #EXT-X-TARGETDURATION:10
+                #EXT-X-I-FRAMES-ONLY
+                #EXTINF:9.009,
+                #EXT-X-BYTERANGE:4@0
+                segment0.ts
+                #EXTINF:3.003,
+                #EXT-X-BYTERANGE:4@0
+                segment1.ts
+                #EXT-X-ENDLIST
+                """);
+
+            // Action.
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+                720p/playlist.m3u8
+                #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,RESOLUTION=1280x720,URI="720p/iframes.m3u8"
+                """);
+
+            // Assert.
+            //the i-frame stream is not a variant of the video
+            var variant = Assert.Single(encoding.Variants.Cast<HlsVideoVariant>());
+            Assert.Equal("720p/playlist.m3u8", GetRelativePathHelper(variant.EntryFile));
+
+            //its playlist is of the encoding, with the files of the variant: each is read and counted once
+            var iFramePlaylist = Assert.Single(encoding.IFramePlaylists);
+            Assert.Equal("720p/iframes.m3u8", GetRelativePathHelper(iFramePlaylist.PlaylistFile));
+            Assert.Equal(variant.MediaFiles.Count, iFramePlaylist.MediaFiles.Count);
+            Assert.All(
+                variant.MediaFiles.Zip(iFramePlaylist.MediaFiles),
+                files => Assert.Same(files.First, files.Second));
+            Assert.Equal(["720p/playlist.m3u8", "720p/iframes.m3u8"], encoding.PlaylistFiles.Select(GetRelativePathHelper));
+            Assert.Equal(["720p/segment0.ts", "720p/segment1.ts"], encoding.MediaFiles.Select(GetRelativePathHelper));
+            Assert.Equal(GetDirectoryByteSizeHelper(), encoding.TotalByteSize);
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsOnceAPlaylistOfMoreStreams()
+        {
+            // Setup.
+            foreach (var playlist in new[] { "720p", "aac", "ac3" })
+                await WriteStreamHelper(playlist);
+
+            // Action.
+            //the same video, with the audio of each codec
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="audio",DEFAULT=YES,URI="aac/playlist.m3u8"
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="ac3",NAME="audio",DEFAULT=YES,URI="ac3/playlist.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="aac"
+                720p/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=2349280,RESOLUTION=1280x720,CODECS="avc1.64001f,ac-3",AUDIO="ac3"
+                720p/playlist.m3u8
+                """);
+
+            // Assert.
+            //it is a variant each time, as the master playlist declares it, with its codecs and its audio
+            var variants = encoding.Variants.Cast<HlsVideoVariant>().ToArray();
+            Assert.Equal(
+                [("avc1.64001f,mp4a.40.2", "aac/playlist.m3u8"), ("avc1.64001f,ac-3", "ac3/playlist.m3u8")],
+                variants.Select(v => (v.Codecs!, GetRelativePathHelper(v.AudioRendition!.PlaylistFile))));
+
+            //the variants share the playlist and its files, which are of the encoding once
+            Assert.Same(variants[0].EntryFile, variants[1].EntryFile);
+            Assert.All(
+                variants[0].MediaFiles.Zip(variants[1].MediaFiles),
+                files => Assert.Same(files.First, files.Second));
+            Assert.Equal(
+                ["720p/playlist.m3u8", "aac/playlist.m3u8", "ac3/playlist.m3u8"],
+                encoding.PlaylistFiles.Select(GetRelativePathHelper));
+            Assert.Equal(6, encoding.MediaFiles.Count);
+            Assert.Equal(GetDirectoryByteSizeHelper(), encoding.TotalByteSize);
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsOnceAFileThatTwoPlaylistsListWithTwoUris()
+        {
+            // Setup.
+            //the i-frame playlist is in a directory of its own, and lists the segments of the variant from there. The
+            //master playlist lists it with a uri that goes through another directory
+            await WriteStreamHelper("720p");
+            await WriteFileHelper(
+                "iframes/720p.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-VERSION:4
+                #EXT-X-TARGETDURATION:10
+                #EXT-X-I-FRAMES-ONLY
+                #EXTINF:9.009,
+                #EXT-X-BYTERANGE:4@0
+                ../720p/segment0.ts
+                #EXTINF:3.003,
+                #EXT-X-BYTERANGE:4@0
+                ../720p/./segment1.ts
+                #EXT-X-ENDLIST
+                """);
+
+            // Action.
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+                720p/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=2349280,RESOLUTION=1280x720
+                iframes/../720p/playlist.m3u8
+                #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,URI="iframes/720p.m3u8"
+                """);
+
+            // Assert.
+            var variants = encoding.Variants.Cast<HlsVideoVariant>().ToArray();
+            Assert.Same(variants[0].EntryFile, variants[1].EntryFile);
+            Assert.All(
+                variants[0].MediaFiles.Zip(Assert.Single(encoding.IFramePlaylists).MediaFiles),
+                files => Assert.Same(files.First, files.Second));
+            Assert.Equal(["720p/playlist.m3u8", "iframes/720p.m3u8"], encoding.PlaylistFiles.Select(GetRelativePathHelper));
+            Assert.Equal(["720p/segment0.ts", "720p/segment1.ts"], encoding.MediaFiles.Select(GetRelativePathHelper));
+            Assert.Equal(GetDirectoryByteSizeHelper(), encoding.TotalByteSize);
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsOnceAnOnlineFileThatTwoPlaylistsListWithTwoUris()
+        {
+            // Setup.
+            var onlineUFileProvider = new UFileProvider(BuildHttpClientFactoryHelper(new Dictionary<string, string>
+            {
+                ["https://example.com/videos/master.m3u8"] =
+                    """
+                    #EXTM3U
+                    #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+                    720p/playlist.m3u8
+                    #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,URI="iframes/720p.m3u8"
+                    """,
+                ["https://example.com/videos/720p/playlist.m3u8"] = MediaPlaylistText,
+                ["https://example.com/videos/720p/segment0.ts"] = "segment0",
+                ["https://example.com/videos/720p/segment1.ts"] = "segment1",
+                ["https://example.com/videos/iframes/720p.m3u8"] =
+                    """
+                    #EXTM3U
+                    #EXT-X-TARGETDURATION:10
+                    #EXT-X-I-FRAMES-ONLY
+                    #EXTINF:9.009,
+                    #EXT-X-BYTERANGE:4@0
+                    ../720p/segment0.ts
+                    #EXTINF:3.003,
+                    #EXT-X-BYTERANGE:4@0
+                    https://EXAMPLE.com/videos/720p/segment1.ts
+                    #EXT-X-ENDLIST
+                    """
+            }));
+            var hlsService = new HlsService(onlineUFileProvider);
+            var masterFile = await FileBase.BuildFromUFileAsync(
+                onlineUFileProvider.BuildNewUFile(new BasicUUri("https://example.com/videos/master.m3u8")),
+                TestContext.Current.CancellationToken);
+            var masterPlaylist = await hlsService.TryParseHlsMasterPlaylistFromFileAsync(
+                masterFile,
+                TestContext.Current.CancellationToken);
+            Assert.NotNull(masterPlaylist);
+
+            // Action.
+            var encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
+                masterFile,
+                null,
+                masterPlaylist,
+                NoStreamResolutions,
+                new MemoryChunkStore(),
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            //the files of the i-frame playlist are the ones of the variant, with the uris that the variant lists
+            Assert.All(
+                Assert.Single(encoding.Variants.Cast<HlsVideoVariant>()).MediaFiles
+                    .Zip(Assert.Single(encoding.IFramePlaylists).MediaFiles),
+                files => Assert.Same(files.First, files.Second));
+            Assert.Equal(
+                [
+                    new BasicUUri("https://example.com/videos/720p/segment0.ts", UUriKind.OnlineAbsolute),
+                    new BasicUUri("https://example.com/videos/720p/segment1.ts", UUriKind.OnlineAbsolute)
+                ],
+                encoding.MediaFiles.Select(f => f.UUri));
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsEveryPlaylistOfAMasterPlaylist()
+        {
+            // Setup.
+            foreach (var playlist in new[] { "720p", "360p", "low", "en", "it", "subs" })
+                await WriteStreamHelper(playlist);
+            await WriteFileHelper(
+                "720p/iframes.m3u8",
+                "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-I-FRAMES-ONLY\n#EXTINF:9.009,\n#EXT-X-BYTERANGE:4@0\nsegment0.ts\n#EXT-X-ENDLIST\n");
+
+            // Action.
+            //the audio of two languages, the subtitles, a video stream with its resolution and one without, two streams
+            //with the audio alone, one of which is the audio of the first language, and an i-frame stream
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="en/playlist.m3u8"
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="Italiano",LANGUAGE="it",URI="it/playlist.m3u8"
+                #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",URI="subs/playlist.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="aac",SUBTITLES="subs"
+                720p/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=1000000,AUDIO="aac",SUBTITLES="subs"
+                360p/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=77483,CODECS="mp4a.40.2",AUDIO="aac"
+                en/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=32000,CODECS="mp4a.40.5"
+                low/playlist.m3u8
+                #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,RESOLUTION=1280x720,URI="720p/iframes.m3u8"
+                """,
+                new Dictionary<string, (int Width, int Height)?> { ["360p/playlist.m3u8"] = (640, 360) });
+
+            // Assert.
+            Assert.Equal(
+                [("720p/playlist.m3u8", 1280, 720), ("360p/playlist.m3u8", 640, 360)],
+                encoding.Variants.Select(v => (GetRelativePathHelper(v.EntryFile), v.Width, v.Height)));
+            Assert.Equal(
+                [("en/playlist.m3u8", "mp4a.40.2"), ("low/playlist.m3u8", "mp4a.40.5")],
+                encoding.AudioVariants.Select(v => (GetRelativePathHelper(v.PlaylistFile), v.Codecs!)));
+            Assert.Equal(
+                [
+                    (HlsRenditionType.Audio, "en/playlist.m3u8"),
+                    (HlsRenditionType.Audio, "it/playlist.m3u8"),
+                    (HlsRenditionType.Subtitles, "subs/playlist.m3u8")
+                ],
+                encoding.Renditions.Select(r => (r.Type, GetRelativePathHelper(r.PlaylistFile))));
+            Assert.Equal(
+                ["720p/iframes.m3u8"],
+                encoding.IFramePlaylists.Select(p => GetRelativePathHelper(p.PlaylistFile)));
+
+            //each file of the directory is of the encoding once
+            Assert.Equal(
+                Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
+                    .Select(path => Path.GetRelativePath(directory, path).Replace(Path.DirectorySeparatorChar, '/'))
+                    .Where(path => path != "master.m3u8")
+                    .Order(StringComparer.Ordinal),
+                encoding.PlaylistFiles.Concat(encoding.MediaFiles).Select(GetRelativePathHelper).Order(StringComparer.Ordinal));
+            Assert.Equal(GetDirectoryByteSizeHelper(), encoding.TotalByteSize);
         }
 
         [Theory]
@@ -1040,6 +1477,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     masterFile,
                     masterAddress,
                     masterPlaylist,
+                    NoStreamResolutions,
                     chunkStore,
                     TestContext.Current.CancellationToken));
 
@@ -1122,6 +1560,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 masterFile,
                 masterAddress,
                 masterPlaylist,
+                NoStreamResolutions,
                 chunkStore,
                 TestContext.Current.CancellationToken);
 
@@ -1182,6 +1621,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 masterFile,
                 null,
                 masterPlaylist,
+                NoStreamResolutions,
                 new MemoryChunkStore(),
                 TestContext.Current.CancellationToken);
 
@@ -1214,6 +1654,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 masterFile,
                 masterAddress,
                 masterPlaylist!,
+                NoStreamResolutions,
                 new SwarmClientChunkStore(swarmClient),
                 TestContext.Current.CancellationToken);
 
@@ -1281,6 +1722,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 masterFile,
                 masterAddress,
                 masterPlaylist,
+                NoStreamResolutions,
                 chunkStore,
                 TestContext.Current.CancellationToken);
 
@@ -1506,11 +1948,13 @@ namespace Etherna.Sdk.Tools.Video.Services
                 #EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="angles",NAME="Wide",DEFAULT=NO,URI="wide/playlist.m3u8"
                 #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,CODECS="av01.0.05M.08,mp4a.40.2",AUDIO="aac"
                 720p/playlist.m3u8
-                #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,AUDIO="muxed"
+                #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,CODECS="mp4a.40.2",AUDIO="muxed"
                 360p/playlist.m3u8
                 #EXT-X-STREAM-INF:BANDWIDTH=77483,CODECS="mp4a.40.2"
                 audio/playlist.m3u8
-                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="audio_0",DEFAULT=YES,URI="audio/playlist.m3u8"
+                #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,RESOLUTION=1280x720,CODECS="av01.0.05M.08",URI="720p/iframes.m3u8"
+                #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=40000,URI="360p/iframes.m3u8"
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",DEFAULT=YES,URI="audio/playlist.m3u8"
                 """);
 
             // Action.
@@ -1519,24 +1963,33 @@ namespace Etherna.Sdk.Tools.Video.Services
                 TestContext.Current.CancellationToken);
 
             // Assert.
-            //the codecs are a quoted string, whose commas separate the codecs and not the attributes
+            //the codecs are a quoted string, whose commas separate the codecs and not the attributes. A stream that
+            //declares its resolution has a video, also when it declares the codec of its audio alone
             Assert.NotNull(masterPlaylist);
-            Assert.Equal<(string, int?, int?, string?, string?)>(
+            Assert.Equal<(string, int?, int?, string?, string?, bool)>(
                 [
-                    ("720p/playlist.m3u8", 1280, 720, "av01.0.05M.08,mp4a.40.2", "aac"),
-                    ("360p/playlist.m3u8", 640, 360, null, "muxed"),
-                    ("audio/playlist.m3u8", null, null, "mp4a.40.2", null)
+                    ("720p/playlist.m3u8", 1280, 720, "av01.0.05M.08,mp4a.40.2", "aac", false),
+                    ("360p/playlist.m3u8", 640, 360, "mp4a.40.2", "muxed", false),
+                    ("audio/playlist.m3u8", null, null, "mp4a.40.2", null, true)
                 ],
-                masterPlaylist.Streams.Select(s => (s.Uri, s.Width, s.Height, s.Codecs, s.AudioGroupId)));
-            Assert.Equal<(HlsRenditionType, string, bool, string?)>(
+                masterPlaylist.Streams.Select(s => (s.Uri, s.Width, s.Height, s.Codecs, s.AudioGroupId, s.IsAudioOnly)));
+            Assert.Equal<(HlsRenditionType, string, string?, string?, bool, string?)>(
                 [
-                    (HlsRenditionType.Audio, "muxed", true, null),
-                    (HlsRenditionType.Subtitles, "subs", false, "subs/en.m3u8"),
-                    (HlsRenditionType.ClosedCaptions, "cc", false, null),
-                    (HlsRenditionType.Video, "angles", false, "wide/playlist.m3u8"),
-                    (HlsRenditionType.Audio, "aac", true, "audio/playlist.m3u8")
+                    (HlsRenditionType.Audio, "muxed", "English", null, true, null),
+                    (HlsRenditionType.Subtitles, "subs", "English", "en", false, "subs/en.m3u8"),
+                    (HlsRenditionType.ClosedCaptions, "cc", "English", null, false, null),
+                    (HlsRenditionType.Video, "angles", "Wide", null, false, "wide/playlist.m3u8"),
+                    (HlsRenditionType.Audio, "aac", null, null, true, "audio/playlist.m3u8") //a name is not asked for
                 ],
-                masterPlaylist.Renditions.Select(r => (r.Type, r.GroupId, r.IsDefault, r.Uri)));
+                masterPlaylist.Renditions.Select(r => (r.Type, r.GroupId, r.Name, r.Language, r.IsDefault, r.Uri)));
+
+            //an i-frame stream has its uri in its tag, and plays with no audio
+            Assert.Equal<(string, int?, int?, string?, string?, bool)>(
+                [
+                    ("720p/iframes.m3u8", 1280, 720, "av01.0.05M.08", null, false),
+                    ("360p/iframes.m3u8", null, null, null, null, false)
+                ],
+                masterPlaylist.IFrameStreams.Select(s => (s.Uri, s.Width, s.Height, s.Codecs, s.AudioGroupId, s.IsAudioOnly)));
         }
 
         [Theory]
@@ -1552,6 +2005,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         [InlineData("#EXTM3U\n#EXT-X-MEDIA:TYPE=TEXT,GROUP-ID=\"aac\",NAME=\"audio\"\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n720p/playlist.m3u8", "TYPE, at line 2")] //a rendition of an unknown type
         [InlineData("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,NAME=\"audio\"\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n720p/playlist.m3u8", "GROUP-ID, at line 2")] //a rendition without group
         [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,AUDIO=\"aac\"\n720p/playlist.m3u8", "audio group, at line 2")] //a stream of an audio group not declared
+        [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n720p/playlist.m3u8\n#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,RESOLUTION=1280x720", "URI, at line 4")] //an i-frame stream without uri
+        [InlineData("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720\n720p/playlist.m3u8\n#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,RESOLUTION=1280,URI=\"720p/iframes.m3u8\"", "line 4")] //an i-frame stream with a resolution without height
         [InlineData("#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"aac\",NAME=\"English\",URI=\"subs/en.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,AUDIO=\"aac\"\n720p/playlist.m3u8", "audio group, at line 3")] //a stream of an audio group that is of another type
         public async Task TryParseHlsMasterPlaylistFromFileAsync_RefusesAMalformedPlaylist(
             string playlistText,
@@ -1862,11 +2317,15 @@ namespace Etherna.Sdk.Tools.Video.Services
             return swarmClientMock.Object;
         }
 
-        //the files of the variants, each its playlist and then its media files, and then the ones of the audio
-        //renditions in the same way
+        //the files of the variants, each its playlist and then its media files, and then the ones of the renditions in
+        //the same way
+        //the bytes of the files that a test wrote, which are the ones of its encoding
+        private long GetDirectoryByteSizeHelper() =>
+            new DirectoryInfo(directory).GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+
         private static IEnumerable<FileBase> GetEncodingFilesHelper(HlsVideoEncoding encoding) =>
             encoding.Variants.Cast<HlsVideoVariant>().SelectMany(v => v.MediaFiles.Prepend(v.EntryFile))
-                .Concat(encoding.AudioRenditions.SelectMany(r => r.MediaFiles.Prepend(r.PlaylistFile)));
+                .Concat(encoding.Renditions.SelectMany(r => r.MediaFiles.Prepend(r.PlaylistFile)));
 
         private string GetRelativePathHelper(FileBase file) =>
             Path.GetRelativePath(directory, file.UUri.OriginalUri).Replace(Path.DirectorySeparatorChar, '/');
@@ -1875,7 +2334,9 @@ namespace Etherna.Sdk.Tools.Video.Services
             await new HlsService(uFileProvider).TryParseHlsMediaPlaylistFromFileAsync(playlistFile) ??
             throw new InvalidOperationException("Not a media playlist");
 
-        private async Task<HlsVideoEncoding> ParseLocalMasterPlaylistHelper(string masterPlaylistText)
+        private async Task<HlsVideoEncoding> ParseLocalMasterPlaylistHelper(
+            string masterPlaylistText,
+            IReadOnlyDictionary<string, (int Width, int Height)?>? streamResolutions = null)
         {
             var hlsService = new HlsService(uFileProvider);
             var masterFile = await BuildPlaylistFileHelper("master.m3u8", masterPlaylistText);
@@ -1886,6 +2347,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 masterFile,
                 null,
                 masterPlaylist,
+                streamResolutions ?? NoStreamResolutions,
                 new MemoryChunkStore());
         }
 
@@ -1954,6 +2416,16 @@ namespace Etherna.Sdk.Tools.Video.Services
                     [ManifestEntry.FilenameKey] = path.Split(SwarmAddress.Separator)[^1]
                 }));
             return await manifest.GetReferenceAsync(new Hasher());
+        }
+
+        /// <summary>
+        /// Write a media playlist of two segments in a directory, with the segments
+        /// </summary>
+        private async Task WriteStreamHelper(string streamDirectory)
+        {
+            await WriteFileHelper($"{streamDirectory}/playlist.m3u8", MediaPlaylistText);
+            await WriteFileHelper($"{streamDirectory}/segment0.ts", "segment0");
+            await WriteFileHelper($"{streamDirectory}/segment1.ts", "segment1");
         }
 
         private async Task<string> WriteFileHelper(string path, string content)

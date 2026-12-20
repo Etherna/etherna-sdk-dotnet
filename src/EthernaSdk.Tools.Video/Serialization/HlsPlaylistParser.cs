@@ -26,8 +26,8 @@ using System.Threading.Tasks;
 namespace Etherna.Sdk.Tools.Video.Serialization
 {
     /// <summary>
-    /// Reads HLS playlists (RFC 8216) as the video tools need them: the variant streams and the renditions of a master
-    /// playlist, and the segments of a media playlist. The other tags are ignored.
+    /// Reads HLS playlists (RFC 8216) as the video tools need them: the variant streams, the i-frame streams and the
+    /// renditions of a master playlist, and the segments of a media playlist. The other tags are ignored.
     /// </summary>
     internal static class HlsPlaylistParser
     {
@@ -35,6 +35,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization
         private const char ByteRangeOffsetSeparator = '@';
         private const string EndTag = "#EXT-X-ENDLIST";
         private const string HeaderTag = "#EXTM3U";
+        private const string IFrameStreamTag = "#EXT-X-I-FRAME-STREAM-INF";
+        private const string IFrameStreamUriAttribute = "URI";
         private const string KeyMethodAttribute = "METHOD";
         private const string KeyMethodNone = "NONE";
         private const string KeyTag = "#EXT-X-KEY";
@@ -43,6 +45,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization
         private const string MapUriAttribute = "URI";
         private const string RenditionDefaultAttribute = "DEFAULT";
         private const string RenditionGroupIdAttribute = "GROUP-ID";
+        private const string RenditionLanguageAttribute = "LANGUAGE";
+        private const string RenditionNameAttribute = "NAME";
         private const string RenditionTag = "#EXT-X-MEDIA";
         private const string RenditionTypeAttribute = "TYPE";
         private const string RenditionUriAttribute = "URI";
@@ -53,6 +57,13 @@ namespace Etherna.Sdk.Tools.Video.Serialization
         private const string StreamResolutionAttribute = "RESOLUTION";
         private const string StreamTag = "#EXT-X-STREAM-INF";
         private const string TagPrefix = "#EXT";
+
+        // Fields.
+        /// <summary>
+        /// The codecs of an audio stream, as a CODECS attribute names them before their parameters (RFC 6381): the
+        /// audio formats that an HLS stream carries. A codec out of the list is not taken as audio
+        /// </summary>
+        private static readonly string[] AudioCodecs = ["ac-3", "ac-4", "alac", "ec-3", "flac", "mp3", "mp4a", "opus"];
 
         // Static methods.
         /// <summary>
@@ -66,19 +77,22 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             string playlistText,
             [NotNullWhen(true)] out HlsMasterPlaylist? masterPlaylist)
         {
-            // The i-frame streams (EXT-X-I-FRAME-STREAM-INF) are not variant streams, and are not read.
             var lines = ReadLines(playlistText);
+
+            List<HlsStreamInfo> iFrameStreams = [];
             List<HlsRenditionInfo> renditions = [];
-            List<(int LineNumber, string GroupId)> streamAudioGroups = [];
-            List<HlsStreamInfo> streams = [];
+            List<(int LineNumber, string Uri, (int Width, int Height)? Resolution, string? Codecs, string? AudioGroupId)>
+                streams = [];
             for (var i = 0; i < lines.Count; i++)
             {
                 var (number, _, text) = lines[i];
                 var (name, value) = SplitTag(text);
+
                 if (name == RenditionTag)
                 {
                     /* A rendition is its type, its group and the uri of its media playlist, which a rendition whose
-                     * media is in the variant streams doesn't have (RFC 8216, 4.3.4.1). */
+                     * media is in the variant streams doesn't have (RFC 8216, 4.3.4.1). Its name is required there,
+                     * but a player doesn't need it, and a playlist without is read. */
                     var renditionAttributes = ParseAttributeList(value, number);
                     var type = renditionAttributes.GetValueOrDefault(RenditionTypeAttribute).Value switch
                     {
@@ -92,13 +106,35 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     var groupId = renditionAttributes.GetValueOrDefault(RenditionGroupIdAttribute).Value ??
                         throw new FormatException(
                             $"The playlist has a {RenditionTag} tag without {RenditionGroupIdAttribute}, at line {number}");
+
                     renditions.Add(new HlsRenditionInfo(
                         type,
                         groupId,
+                        renditionAttributes.GetValueOrDefault(RenditionNameAttribute).Value,
+                        renditionAttributes.GetValueOrDefault(RenditionLanguageAttribute).Value,
                         renditionAttributes.GetValueOrDefault(RenditionDefaultAttribute).Value == "YES",
                         renditionAttributes.GetValueOrDefault(RenditionUriAttribute).Value));
                     continue;
                 }
+
+                if (name == IFrameStreamTag)
+                {
+                    // The uri of an i-frame stream is an attribute of its tag, with no line after it (RFC 8216, 4.3.4.3).
+                    var iFrameStreamAttributes = ParseAttributeList(value, number);
+                    var iFrameStreamResolution = ParseResolution(iFrameStreamAttributes, number);
+
+                    iFrameStreams.Add(new HlsStreamInfo(
+                        iFrameStreamAttributes.GetValueOrDefault(IFrameStreamUriAttribute).Value ??
+                            throw new FormatException(
+                                $"The playlist has a {IFrameStreamTag} tag without {IFrameStreamUriAttribute}, at line {number}"),
+                        iFrameStreamResolution?.Width,
+                        iFrameStreamResolution?.Height,
+                        iFrameStreamAttributes.GetValueOrDefault(StreamCodecsAttribute).Value,
+                        null,
+                        false));
+                    continue;
+                }
+
                 if (name != StreamTag)
                     continue;
 
@@ -108,41 +144,42 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                         $"The playlist has a {StreamTag} tag without uri after it, at line {number}");
 
                 var streamAttributes = ParseAttributeList(value, number);
-                var audioGroupId = streamAttributes.GetValueOrDefault(StreamAudioAttribute).Value;
-                if (audioGroupId is not null)
-                    streamAudioGroups.Add((number, audioGroupId));
-
-                int? width = null;
-                int? height = null;
-                if (streamAttributes.TryGetValue(StreamResolutionAttribute, out var resolution))
-                {
-                    // A resolution is a decimal resolution: width, 'x', height (RFC 8216, 4.2).
-                    var sizes = resolution.Value.Split('x');
-                    if (sizes.Length != 2 ||
-                        !int.TryParse(sizes[0], NumberStyles.None, CultureInfo.InvariantCulture, out var parsedWidth) ||
-                        !int.TryParse(sizes[1], NumberStyles.None, CultureInfo.InvariantCulture, out var parsedHeight))
-                        throw new FormatException(
-                            $"The playlist has an invalid {StreamResolutionAttribute}, at line {number}");
-                    width = parsedWidth;
-                    height = parsedHeight;
-                }
-
-                streams.Add(new HlsStreamInfo(
+                streams.Add((
+                    number,
                     lines[++i].Text,
-                    width,
-                    height,
+                    ParseResolution(streamAttributes, number),
                     streamAttributes.GetValueOrDefault(StreamCodecsAttribute).Value,
-                    audioGroupId));
+                    streamAttributes.GetValueOrDefault(StreamAudioAttribute).Value));
             }
 
             /* The audio group of a variant stream is the one of audio renditions of the playlist, before or after the
              * stream (RFC 8216, 4.3.4.2). */
-            foreach (var (lineNumber, groupId) in streamAudioGroups)
-                if (!renditions.Any(r => r.Type == HlsRenditionType.Audio && r.GroupId == groupId))
+            foreach (var (lineNumber, _, _, _, audioGroupId) in streams)
+                if (audioGroupId is not null &&
+                    !renditions.Any(r => r.Type == HlsRenditionType.Audio && r.GroupId == audioGroupId))
                     throw new FormatException(
                         $"The playlist has a {StreamTag} tag of an undeclared audio group, at line {lineNumber}");
 
-            masterPlaylist = streams.Count > 0 ? new HlsMasterPlaylist(streams.ToArray(), renditions.ToArray()) : null;
+            /* A stream that declares a resolution has a video. One that declares none has the audio alone when it
+             * tells it: with its codecs, all audio ones, or with its playlist, the one of an audio rendition, as a
+             * player with a slow connection falls back on the audio the variants share. */
+            masterPlaylist = streams.Count > 0 ?
+                new HlsMasterPlaylist(
+                    streams.Select(s => new HlsStreamInfo(
+                            s.Uri,
+                            s.Resolution?.Width,
+                            s.Resolution?.Height,
+                            s.Codecs,
+                            s.AudioGroupId,
+                            s.Resolution is null && (
+                                s.Codecs?.Split(',').All(codec => AudioCodecs.Contains(
+                                    codec.Trim().Split('.')[0],
+                                    StringComparer.OrdinalIgnoreCase)) == true ||
+                                renditions.Any(r => r.Type == HlsRenditionType.Audio && r.Uri == s.Uri))))
+                        .ToArray(),
+                    iFrameStreams.ToArray(),
+                    renditions.ToArray()) :
+                null;
             return masterPlaylist is not null;
         }
 
@@ -337,6 +374,28 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             }
 
             return attributes;
+        }
+
+        /// <summary>
+        /// Read the resolution of a stream from its attributes: a decimal resolution, width, 'x' and height (RFC 8216,
+        /// 4.2)
+        /// </summary>
+        /// <returns>The resolution, null when the stream declares none</returns>
+        private static (int Width, int Height)? ParseResolution(
+            Dictionary<string, (string Value, int Position)> streamAttributes,
+            int lineNumber)
+        {
+            if (!streamAttributes.TryGetValue(StreamResolutionAttribute, out var resolution))
+                return null;
+
+            var sizes = resolution.Value.Split('x');
+            if (sizes.Length != 2 ||
+                !int.TryParse(sizes[0], NumberStyles.None, CultureInfo.InvariantCulture, out var width) ||
+                !int.TryParse(sizes[1], NumberStyles.None, CultureInfo.InvariantCulture, out var height))
+                throw new FormatException(
+                    $"The playlist has an invalid {StreamResolutionAttribute}, at line {lineNumber}");
+
+            return (width, height);
         }
 
         /// <summary>

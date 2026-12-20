@@ -22,10 +22,10 @@ using System.Text.Json.Serialization;
 
 namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
 {
-    internal sealed class Manifest3VideoSourceAudioRenditionDto
+    internal sealed class Manifest3VideoSourceAudioDto
     {
         // Constructors.
-        public Manifest3VideoSourceAudioRenditionDto(
+        public Manifest3VideoSourceAudioDto(
             SwarmUri path,
             long size)
         {
@@ -33,7 +33,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
             Size = size;
         }
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
-        public Manifest3VideoSourceAudioRenditionDto() { }
+        public Manifest3VideoSourceAudioDto() { }
 #pragma warning restore CS8618 // Non-nullable field must contain a non-null value when exiting constructor. Consider declaring as nullable.
 
         // Properties.
@@ -51,7 +51,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
 
             if (Path is null ||
                 SwarmUri.FromString(Path) is { UriKind: UriKind.Relative, HasPath: false })
-                errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio rendition has empty path"));
+                errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio stream has empty path"));
 
             return errors.ToArray();
         }

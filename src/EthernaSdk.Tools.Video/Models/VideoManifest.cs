@@ -329,7 +329,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                     quality: s.Metadata.Quality,
                     path: s.Uri,
                     size: s.Metadata.TotalSourceSize,
-                    //only an Hls source lists the variants and the audio renditions of its master playlist
+                    //only an Hls source lists the variants and the audio streams of its master playlist
                     variants: s.Metadata.VideoType == VideoType.Hls ?
                         s.Metadata.Variants.Select(v => new Manifest3VideoSourceVariantDto(
                             path: v.Uri,
@@ -338,9 +338,9 @@ namespace Etherna.Sdk.Tools.Video.Models
                             size: v.Variant.TotalSourceSize)) :
                         null,
                     audio: s.Metadata.VideoType == VideoType.Hls ?
-                        s.Metadata.AudioRenditions.Select(r => new Manifest3VideoSourceAudioRenditionDto(
+                        s.Metadata.AudioStreams.Select(r => new Manifest3VideoSourceAudioDto(
                             path: r.Uri,
-                            size: r.AudioRendition.TotalSourceSize)) :
+                            size: r.AudioStream.TotalSourceSize)) :
                         null)));
 
         private Manifest3PreviewDto BuildPreviewDto()

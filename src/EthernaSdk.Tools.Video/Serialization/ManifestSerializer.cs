@@ -317,7 +317,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     return (null, [new ValidationError(ValidationErrorType.InvalidVideoSource, "Invalid video source path")]);
                 var sourceRelativePath = videoSourceDto.Path[sourceDirectoryPath.Length..];
 
-                //the variants and the audio renditions of an Hls source are in its directory too
+                //the variants and the audio streams of an Hls source are in its directory too
                 List<VideoManifestVideoSourceVariant> variants = [];
                 foreach (var variantDto in videoSourceDto.Variants ?? [])
                 {
@@ -329,14 +329,14 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                         variantDto.Codecs,
                         variantDto.Size));
                 }
-                List<VideoManifestVideoSourceAudioRendition> audioRenditions = [];
-                foreach (var audioRenditionDto in videoSourceDto.Audio ?? [])
+                List<VideoManifestVideoSourceAudio> audioStreams = [];
+                foreach (var audioStreamDto in videoSourceDto.Audio ?? [])
                 {
-                    if (!audioRenditionDto.Path.StartsWith(sourceDirectoryPath, StringComparison.Ordinal))
-                        return (null, [new ValidationError(ValidationErrorType.InvalidVideoSource, "Invalid audio rendition path")]);
-                    audioRenditions.Add(new VideoManifestVideoSourceAudioRendition(
-                        audioRenditionDto.Path[sourceDirectoryPath.Length..],
-                        audioRenditionDto.Size));
+                    if (!audioStreamDto.Path.StartsWith(sourceDirectoryPath, StringComparison.Ordinal))
+                        return (null, [new ValidationError(ValidationErrorType.InvalidVideoSource, "Invalid audio stream path")]);
+                    audioStreams.Add(new VideoManifestVideoSourceAudio(
+                        audioStreamDto.Path[sourceDirectoryPath.Length..],
+                        audioStreamDto.Size));
                 }
 
                 var videoSource = new VideoManifestVideoSource(
@@ -345,7 +345,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     videoSourceDto.Quality,
                     videoSourceDto.Size,
                     variants.ToArray(),
-                    audioRenditions.ToArray(),
+                    audioStreams.ToArray(),
                     [],
                     null);
 

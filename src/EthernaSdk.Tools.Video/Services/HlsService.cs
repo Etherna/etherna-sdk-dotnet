@@ -21,6 +21,7 @@ using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -43,11 +44,13 @@ namespace Etherna.Sdk.Tools.Video.Services
             FileBase masterFile,
             SwarmAddress? masterSwarmAddress,
             HlsMasterPlaylist masterPlaylist,
+            IReadOnlyDictionary<string, (int Width, int Height)?> streamResolutions,
             IReadOnlyChunkStore chunkStore,
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(masterFile);
             ArgumentNullException.ThrowIfNull(masterPlaylist);
+            ArgumentNullException.ThrowIfNull(streamResolutions);
 
             // Get master playlist directory.
             var masterFileDirectory = GetPlaylistDirectory(masterFile.UUri);
@@ -58,52 +61,88 @@ namespace Etherna.Sdk.Tools.Video.Services
                 chunkStore,
                 cancellationToken).ConfigureAwait(false);
 
-            // Build audio renditions from renditions on master playlist.
-            /* A rendition without uri has its media in the variant streams. The audio is the only media of a rendition
-             * that a video publishes: a rendition with a media of another type would be left out of it. A playlist
-             * that several groups share, as the same audio for the streams of two codecs, is one rendition. */
-            OrderedDictionary<string, HlsAudioRendition> audioRenditions = new(StringComparer.Ordinal); //by playlist uri
-            for (var i = 0; i < masterPlaylist.Renditions.Count; i++)
+            // Read each playlist of the master playlist once, with the files it lists.
+            /* More streams can list the same playlist, as the same video with the audio of each codec, and more
+             * playlists the same file, as an i-frame playlist the segments of its variant: who lists them shares them,
+             * and they are read once. */
+            Dictionary<string, FileBase> mediaFiles = new(StringComparer.Ordinal); //by file key
+            Dictionary<string, (FileBase File, HlsMediaPlaylist Playlist, FileBase[] MediaFiles)> playlists =
+                new(StringComparer.Ordinal); //by file key
+            async Task<(FileBase File, HlsMediaPlaylist Playlist, FileBase[] MediaFiles)> ReadPlaylistAsync(string uri)
             {
-                var rendition = masterPlaylist.Renditions[i];
-                if (rendition.Uri is null)
-                    continue;
-                if (rendition.Type != HlsRenditionType.Audio)
-                    throw new InvalidOperationException(
-                        $"The rendition {i + 1} of the master playlist has a playlist of type {rendition.Type}: only the audio ones are read");
-                if (audioRenditions.ContainsKey(rendition.Uri))
-                    continue;
+                var playlistUri = CombinePlaylistUri(masterFileDirectory, uri);
+                var playlistKey = GetFileKey(playlistUri);
+                if (playlists.TryGetValue(playlistKey, out var readPlaylist))
+                    return readPlaylist;
 
-                // Build rendition playlist file, and the files it lists.
-                var renditionSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, rendition.Uri);
-                var renditionPlaylistFile = await BuildFileAsync(
-                    CombinePlaylistUri(masterFileDirectory, rendition.Uri),
-                    renditionSwarmAddress,
+                var playlistSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, uri);
+                var playlistFile = await BuildFileAsync(
+                    playlistUri,
+                    playlistSwarmAddress,
                     manifest,
                     cancellationToken).ConfigureAwait(false);
-                audioRenditions.Add(rendition.Uri, new HlsAudioRendition(
-                    renditionPlaylistFile,
+                var playlist = await ParseMediaPlaylistAsync(playlistFile, cancellationToken).ConfigureAwait(false);
+                readPlaylist = (
+                    playlistFile,
+                    playlist,
                     await BuildMediaFilesAsync(
-                        renditionPlaylistFile,
-                        renditionSwarmAddress,
-                        await ParseMediaPlaylistAsync(
-                            renditionPlaylistFile,
-                            cancellationToken).ConfigureAwait(false),
+                        playlistFile,
+                        playlistSwarmAddress,
+                        playlist,
                         manifest,
-                        cancellationToken).ConfigureAwait(false)));
+                        mediaFiles,
+                        cancellationToken).ConfigureAwait(false));
+                playlists.Add(playlistKey, readPlaylist);
+                return readPlaylist;
             }
 
-            // Build video variants from streams on master playlist.
-            //they are the same video, whose durations can differ by some frames
+            // Build renditions from renditions on master playlist.
+            /* A rendition without uri has its media in the variant streams. A playlist that several groups share, as
+             * the same audio for the streams of two codecs, is one rendition. */
+            OrderedDictionary<string, HlsRendition> renditions = new(StringComparer.Ordinal); //by playlist uri
+            foreach (var rendition in masterPlaylist.Renditions)
+            {
+                if (rendition.Uri is null || renditions.ContainsKey(rendition.Uri))
+                    continue;
+
+                var (playlistFile, _, playlistMediaFiles) = await ReadPlaylistAsync(rendition.Uri).ConfigureAwait(false);
+                renditions.Add(rendition.Uri, new HlsRendition(
+                    playlistFile,
+                    playlistMediaFiles,
+                    rendition.Type,
+                    rendition.Name,
+                    rendition.Language));
+            }
+
+            // Build variants from streams on master playlist.
+            //the video variants are the same video, whose durations can differ by some frames. The audio can go on
+            //after it
             var duration = TimeSpan.Zero;
+            List<HlsAudioVariant> audioVariants = [];
             List<HlsVideoVariant> variants = [];
             for (var i = 0; i < masterPlaylist.Streams.Count; i++)
             {
-                //a variant of the video has a resolution: a stream without, as one with only the audio, is not a variant
                 var stream = masterPlaylist.Streams[i];
-                if (stream is not { Height: { } height, Width: { } width })
+
+                // Find the resolution of its video.
+                /* A stream that declares its resolution is a video variant, and one that tells that it has the audio
+                 * alone is not. Of any other, only who reads its media knows what it has. */
+                (int Width, int Height)? resolution;
+                if (stream is { Height: { } height, Width: { } width })
+                    resolution = (width, height);
+                else if (stream.IsAudioOnly)
+                    resolution = null;
+                else if (!streamResolutions.TryGetValue(stream.Uri, out resolution))
                     throw new InvalidOperationException(
-                        $"The stream {i + 1} of the master playlist declares no resolution: it is not a video variant");
+                        $"The stream {i + 1} of the master playlist tells neither its resolution nor that it has the audio alone, and the stream resolutions have nothing of it");
+
+                var (playlistFile, playlist, playlistMediaFiles) = await ReadPlaylistAsync(stream.Uri).ConfigureAwait(false);
+                if (resolution is null)
+                {
+                    audioVariants.Add(new HlsAudioVariant(playlistFile, playlistMediaFiles, stream.Codecs));
+                    continue;
+                }
+                duration = TimeSpan.FromTicks(Math.Max(duration.Ticks, playlist.Duration.Ticks));
 
                 // Find its audio rendition.
                 //the ones of its group are alternatives: a player starts from the default one, or from the first when
@@ -113,31 +152,25 @@ namespace Etherna.Sdk.Tools.Video.Services
                     .ToArray();
                 var audioRenditionUri = (audioGroup.FirstOrDefault(r => r.IsDefault) ?? audioGroup.FirstOrDefault())?.Uri;
 
-                // Build stream playlist file.
-                var streamSwarmAddress = CombinePlaylistAddress(masterSwarmAddress, stream.Uri);
-                var streamPlaylistFile = await BuildFileAsync(
-                    CombinePlaylistUri(masterFileDirectory, stream.Uri),
-                    streamSwarmAddress,
-                    manifest,
-                    cancellationToken).ConfigureAwait(false);
-                
-                // Parse stream playlist.
-                var streamPlaylist = await ParseMediaPlaylistAsync(
-                    streamPlaylistFile,
-                    cancellationToken).ConfigureAwait(false);
-                duration = TimeSpan.FromTicks(Math.Max(duration.Ticks, streamPlaylist.Duration.Ticks));
                 variants.Add(new HlsVideoVariant(
-                    streamPlaylistFile,
-                    await BuildMediaFilesAsync(
-                        streamPlaylistFile,
-                        streamSwarmAddress,
-                        streamPlaylist,
-                        manifest,
-                        cancellationToken).ConfigureAwait(false),
-                    height,
-                    width,
+                    playlistFile,
+                    playlistMediaFiles,
+                    resolution.Value.Height,
+                    resolution.Value.Width,
                     stream.Codecs,
-                    audioRenditionUri is null ? null : audioRenditions[audioRenditionUri]));
+                    audioRenditionUri is null ? null : renditions[audioRenditionUri]));
+            }
+
+            //the encoding of a video has a video: the streams of a content of audio alone are not one
+            if (variants.Count == 0)
+                throw new InvalidOperationException("The master playlist has no stream with a video");
+
+            // Build i-frame playlists from i-frame streams on master playlist.
+            List<HlsIFramePlaylist> iFramePlaylists = [];
+            foreach (var iFrameStream in masterPlaylist.IFrameStreams)
+            {
+                var (playlistFile, _, playlistMediaFiles) = await ReadPlaylistAsync(iFrameStream.Uri).ConfigureAwait(false);
+                iFramePlaylists.Add(new HlsIFramePlaylist(playlistFile, playlistMediaFiles));
             }
 
             return new HlsVideoEncoding(
@@ -145,7 +178,9 @@ namespace Etherna.Sdk.Tools.Video.Services
                 masterFileDirectory.OriginalUri,
                 masterFile,
                 variants.ToArray(),
-                audioRenditions.Values.ToArray());
+                audioVariants.ToArray(),
+                renditions.Values.ToArray(),
+                iFramePlaylists.ToArray());
         }
 
         public async Task<HlsVideoVariant> ParseVideoVariantFromHlsStreamPlaylistFileAsync(
@@ -155,7 +190,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             int height,
             int width,
             string? codecs,
-            HlsAudioRendition? audioRendition,
+            HlsRendition? audioRendition,
             IReadOnlyChunkStore chunkStore,
             CancellationToken cancellationToken = default)
         {
@@ -172,6 +207,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                         streamPlaylistSwarmAddress,
                         chunkStore,
                         cancellationToken).ConfigureAwait(false),
+                    [],
                     cancellationToken).ConfigureAwait(false),
                 height,
                 width,
@@ -231,40 +267,53 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// <summary>
         /// Build the files a media playlist lists: its media initialization sections and its segments, in its order
         /// </summary>
+        /// <param name="readFiles">The files already read, by their key: the playlist takes from there the ones that
+        /// another playlist lists too, and adds the ones that it reads</param>
         private async Task<FileBase[]> BuildMediaFilesAsync(
             FileBase playlistFile,
             SwarmAddress? playlistSwarmAddress,
             HlsMediaPlaylist playlist,
             ReferencedMantarayManifest? manifest,
+            Dictionary<string, FileBase> readFiles,
             CancellationToken cancellationToken)
         {
             if (playlist.Segments.Count == 0)
                 throw new InvalidOperationException("The media playlist lists no segment");
 
             var playlistDirectory = GetPlaylistDirectory(playlistFile.UUri);
-            var fileUris = playlist.FileUris;
+            var listedFiles = playlist.FileUris
+                .Select(uri => (
+                    Uri: CombinePlaylistUri(playlistDirectory, uri),
+                    SwarmAddress: CombinePlaylistAddress(playlistSwarmAddress, uri)))
+                .Select(file => (Key: GetFileKey(file.Uri), file.Uri, file.SwarmAddress))
+                .DistinctBy(file => file.Key, StringComparer.Ordinal)
+                .ToArray();
+            var newFiles = listedFiles.Where(file => !readFiles.ContainsKey(file.Key)).ToArray();
 
             //the first file that can't be read stops the reading of the others
-            var files = new FileBase[fileUris.Count];
+            var files = new FileBase[newFiles.Length];
             await Parallel.ForEachAsync(
-                Enumerable.Range(0, fileUris.Count),
+                Enumerable.Range(0, newFiles.Length),
                 new ParallelOptions
                 {
                     CancellationToken = cancellationToken,
                     MaxDegreeOfParallelism = MaxConcurrentReads
                 },
                 async (i, fileCancellationToken) => files[i] = await BuildFileAsync(
-                    CombinePlaylistUri(playlistDirectory, fileUris[i]),
-                    CombinePlaylistAddress(playlistSwarmAddress, fileUris[i]),
+                    newFiles[i].Uri,
+                    newFiles[i].SwarmAddress,
                     manifest,
                     fileCancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
-            return files;
+            for (var i = 0; i < newFiles.Length; i++)
+                readFiles.Add(newFiles[i].Key, files[i]);
+
+            return listedFiles.Select(file => readFiles[file.Key]).ToArray();
         }
 
         // The uris in a playlist are relative to the playlist (RFC 8216, 4.1): a relative one is appended to the
         // directory of the playlist, an absolute one is kept. A playlist that isn't on Swarm has no address, and
         // neither have the files it lists.
-        private static SwarmAddress? CombinePlaylistAddress(SwarmAddress? playlistAddress, string uri) =>
+        internal static SwarmAddress? CombinePlaylistAddress(SwarmAddress? playlistAddress, string uri) =>
             playlistAddress is null ?
                 (SwarmAddress?)null : //a bare null would be read as a string, which converts to an address
                 CombineSwarmPlaylistUri(GetPlaylistDirectory(playlistAddress.Value), uri);
@@ -295,6 +344,17 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             return SwarmUri.Combine(playlistDirectory, new SwarmUri(uri, UriKind.Relative)).ToSwarmAddress();
         }
+
+        /// <summary>
+        /// The identity of a file, whatever the uri that leads to it: each playlist lists a file from its own
+        /// directory, so two of them can list the same one with two uris
+        /// </summary>
+        private static string GetFileKey(UUri fileUri) =>
+            fileUri is not BasicUUri ?
+                fileUri.OriginalUri :
+                Uri.TryCreate(fileUri.OriginalUri, UriKind.Absolute, out var uri) && !uri.IsFile ?
+                    uri.AbsoluteUri :
+                    Path.GetFullPath(fileUri.OriginalUri);
 
         private static SwarmAddress GetPlaylistDirectory(SwarmAddress playlistAddress) =>
             new(playlistAddress.Reference,

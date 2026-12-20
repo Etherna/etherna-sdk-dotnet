@@ -30,6 +30,7 @@ using Etherna.SwarmSdk.Services;
 using Etherna.SwarmSdk.Stores;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -202,7 +203,7 @@ namespace Etherna.Sdk.AotCompatibility
                             null,
                             1234,
                             [new VideoManifestVideoSourceVariant("720p/playlist.m3u8", "720p", "avc1.64001f,mp4a.40.2", 1000)],
-                            [new VideoManifestVideoSourceAudioRendition("audio/playlist.m3u8", 200)],
+                            [new VideoManifestVideoSourceAudio("audio/playlist.m3u8", 200)],
                             [],
                             contentReference),
                         new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], [], [], contentReference)
@@ -241,9 +242,25 @@ namespace Etherna.Sdk.AotCompatibility
                 await File.WriteAllTextAsync(Path.Combine(directory, "master.m3u8"), """
                     #EXTM3U
                     #EXT-X-VERSION:3
-                    #EXT-X-STREAM-INF:BANDWIDTH=2149280,CODECS="mp4a.40.2,avc1.64001f",RESOLUTION=1280x720
+                    #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="audio/playlist.m3u8"
+                    #EXT-X-STREAM-INF:BANDWIDTH=2149280,CODECS="mp4a.40.2,avc1.64001f",RESOLUTION=1280x720,AUDIO="aac"
                     720p/playlist.m3u8
+                    #EXT-X-STREAM-INF:BANDWIDTH=2149280,AUDIO="aac"
+                    720p/playlist.m3u8
+                    #EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS="mp4a.40.2",AUDIO="aac"
+                    audio/playlist.m3u8
+                    #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,URI="720p/playlist.m3u8"
                     """).ConfigureAwait(false);
+                Directory.CreateDirectory(Path.Combine(directory, "audio"));
+                await File.WriteAllTextAsync(Path.Combine(directory, "audio", "playlist.m3u8"), """
+                    #EXTM3U
+                    #EXT-X-VERSION:3
+                    #EXT-X-TARGETDURATION:13
+                    #EXTINF:12.012,
+                    segment0.aac
+                    #EXT-X-ENDLIST
+                    """).ConfigureAwait(false);
+                await File.WriteAllBytesAsync(Path.Combine(directory, "audio", "segment0.aac"), new byte[20]).ConfigureAwait(false);
                 await File.WriteAllTextAsync(Path.Combine(directory, "720p", "playlist.m3u8"), """
                     #EXTM3U
                     #EXT-X-VERSION:3
@@ -269,13 +286,26 @@ namespace Etherna.Sdk.AotCompatibility
                     masterFile,
                     null,
                     masterPlaylist,
+                    new Dictionary<string, (int Width, int Height)?> { ["720p/playlist.m3u8"] = (1280, 720) },
                     new MemoryChunkStore()).ConfigureAwait(false);
 
-                var variant = (HlsVideoVariant)encoding.Variants.Single();
+                //the second stream declares no resolution, and takes the given one. The files that more playlists list
+                //are of the encoding once
+                var variant = (HlsVideoVariant)encoding.Variants.First();
                 Expect(variant is { Width: 1280, Height: 720, Codecs: "mp4a.40.2,avc1.64001f", MediaFiles.Count: 2 }, "Unexpected HLS variant.");
+                Expect(encoding.Variants.Last() is HlsVideoVariant { Width: 1280, Height: 720, Codecs: null }, "Unexpected HLS variant without resolution.");
                 Expect(encoding.Duration == TimeSpan.FromSeconds(12.012), "Unexpected HLS duration.");
+                Expect(
+                    encoding.Renditions.Single() is { Type: HlsRenditionType.Audio, Name: "English", Language: "en" } rendition &&
+                    variant.AudioRendition == rendition &&
+                    encoding.AudioVariants.Single().PlaylistFile == rendition.PlaylistFile,
+                    "Unexpected HLS audio.");
+                Expect(
+                    encoding is { Variants.Count: 2, IFramePlaylists.Count: 1, PlaylistFiles.Count: 2, MediaFiles.Count: 3 },
+                    "Unexpected HLS files.");
 
-                return $"variant {variant.Width}x{variant.Height} with {variant.MediaFiles.Count} media files, {variant.TotalByteSize} bytes";
+                return $"variant {variant.Width}x{variant.Height} with {variant.MediaFiles.Count} media files, {variant.TotalByteSize} bytes, " +
+                       $"{encoding.PlaylistFiles.Count} playlists and {encoding.MediaFiles.Count} media files in {encoding.TotalByteSize} bytes";
             }
             finally
             {

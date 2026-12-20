@@ -26,11 +26,15 @@ namespace Etherna.Sdk.Tools.Video.Models
         internal HlsRenditionInfo(
             HlsRenditionType type,
             string groupId,
+            string? name,
+            string? language,
             bool isDefault,
             string? uri)
         {
             GroupId = groupId;
             IsDefault = isDefault;
+            Language = language;
+            Name = name;
             Type = type;
             Uri = uri;
         }
@@ -45,6 +49,16 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// True when the playlist declares it the one of its group to play, unless the viewer chooses another
         /// </summary>
         public bool IsDefault { get; }
+
+        /// <summary>
+        /// The language of its media, as the playlist declares it (RFC 5646), null when it declares none
+        /// </summary>
+        public string? Language { get; }
+
+        /// <summary>
+        /// Its name for a viewer, null when the playlist declares none
+        /// </summary>
+        public string? Name { get; }
 
         /// <summary>
         /// The type of its media

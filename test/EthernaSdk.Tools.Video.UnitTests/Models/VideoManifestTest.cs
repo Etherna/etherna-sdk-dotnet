@@ -128,7 +128,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                                         new("720p/playlist.m3u8", "720p", "av01.0.05M.08,mp4a.40.2", 30000),
                                         new("360p/playlist.m3u8", "360p", null, 12000)
                                     ],
-                                    audioRenditions: [new("audio/playlist.m3u8", 3000)],
+                                    audioStreams: [new("audio/playlist.m3u8", 3000)],
                                     additionalFiles:
                                     [
                                         new("720p/playlist.m3u8", SwarmReference.PlainZero, true),
@@ -161,7 +161,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                             updatedAt: new DateTimeOffset(2024, 07, 12, 12, 01, 08, TimeSpan.Zero)),
                         //the preview of a video marked as not safe for work carries the marker
                         """{"v":"3.0","title":"I\u0027m a title","createdAt":1720111542,"updatedAt":1720785668,"ownerAddress":"0x7cd4878E21D9Ce3da6611Ae27A1b73827AF81374","duration":42,"thumbnail":{"aspectRatio":0.123,"blurhash":"UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay","sources":[{"width":720,"type":"png","path":"thumb/720.png"}]},"nsfw":true}""",
-                        //the Hls source lists its variants, with their codecs when it knows them, and its audio renditions
+                        //the Hls source lists its variants, with their codecs when it knows them, and its audio streams
                         """{"description":"My description","aspectRatio":0.123,"personalData":"my personal data","sources":[{"type":"hls","path":"sources/hls/master.m3u8","size":45678,"variants":[{"path":"sources/hls/720p/playlist.m3u8","quality":"720p","codecs":"av01.0.05M.08,mp4a.40.2","size":30000},{"path":"sources/hls/360p/playlist.m3u8","quality":"360p","size":12000}],"audio":[{"path":"sources/hls/audio/playlist.m3u8","size":3000}]}],"captions":[{"label":"eng","lang":"en-uk","path":"captions/0.ts"}]}"""),
                     new(VideoManifest.BuildManifestV3(
                             aspectRatio: 1.7777778f,
@@ -180,7 +180,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                                     quality: "720p",
                                     totalSourceSize: 1234,
                                     variants: [],
-                                    audioRenditions: [],
+                                    audioStreams: [],
                                     additionalFiles: [],
                                     directContentReference: SwarmReference.PlainZero)
                             ],
@@ -197,7 +197,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                             captionSources: []),
                         //the preview of a video not marked leaves the marker out
                         """{"v":"3.0","title":"I\u0027m a title","createdAt":1720111542,"ownerAddress":"0x7cd4878E21D9Ce3da6611Ae27A1b73827AF81374","duration":42,"thumbnail":{"aspectRatio":1.7777778,"blurhash":"UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay","sources":[{"width":720,"type":"png","path":"thumb/720.png"}]}}""",
-                        //an Mp4 source has no variants and no audio renditions
+                        //an Mp4 source has no variants and no audio streams
                         """{"description":"My description","aspectRatio":1.7777778,"sources":[{"type":"mp4","quality":"720p","path":"sources/mp4/720p.mp4","size":1234}],"captions":[]}""")
                 };
 
@@ -272,7 +272,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                         quality: null,
                         totalSourceSize: 45678,
                         variants: [new("720p/playlist.m3u8", "720p", "av01.0.05M.08,mp4a.40.2", 40000)],
-                        audioRenditions: [new("audio/playlist.m3u8", 5000)],
+                        audioStreams: [new("audio/playlist.m3u8", 5000)],
                         additionalFiles: [new("720p/0.ts", SwarmReference.PlainZero, false)],
                         directContentReference: SwarmReference.PlainZero)
                 ],
