@@ -13,15 +13,24 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.SwarmSdk.Models;
+using Etherna.SwarmSdk.Services;
 using System;
 using System.IO;
 
 namespace Etherna.Sdk.Tools.Video.Models
 {
+    /// <param name="sourceRelativePath">The path of the file, relative to the source directory</param>
+    /// <param name="swarmReference">The reference of the file</param>
+    /// <param name="isPlaylist">Whether the file is a playlist, as the one of a variant or of an audio rendition of an
+    /// Hls source: its name doesn't always tell it</param>
     public class VideoManifestVideoSourceAdditionalFile(
         string sourceRelativePath,
-        SwarmReference swarmReference)
+        SwarmReference swarmReference,
+        bool isPlaylist)
     {
+        // Consts.
+        private const string PlaylistMimeContentType = "application/x-mpegURL";
+
         // Properties.
         /// <summary>
         /// The file name, used to set the download file name in mantaray
@@ -29,17 +38,27 @@ namespace Etherna.Sdk.Tools.Video.Models
         public string FileName => Path.GetFileName(SourceRelativePath);
 
         /// <summary>
-        /// The video mime content type, used to set content type with the mantaray manifest: the one of an Hls
-        /// playlist, of an MPEG-TS segment, or of a fragmented MP4 initialization section or segment
+        /// The mime content type, used to set content type with the mantaray manifest. A playlist has its own whatever
+        /// its name. Any other file has the one of the format that its extension tells, among the ones of an Hls stream
+        /// (RFC 8216, 3): MPEG-TS, fragmented MP4, packed audio and WebVTT. A name that tells none of them has a generic
+        /// one
         /// </summary>
-        public string MimeContentType => Path.GetExtension(FileName) switch
-        {
-            ".m3u8" => "application/x-mpegURL",
-            ".m4s" => "video/iso.segment",
-            ".mp4" => "video/mp4",
-            ".ts" => "video/MP2T",
-            _ => throw new NotSupportedException()
-        };
+        public string MimeContentType => isPlaylist ?
+            PlaylistMimeContentType :
+            Path.GetExtension(FileName).ToLowerInvariant() switch
+            {
+                ".aac" => "audio/aac",
+                ".ac3" => "audio/ac3",
+                ".cmfa" or ".m4a" => "audio/mp4",
+                ".cmfv" or ".m4v" or ".mp4" => "video/mp4",
+                ".ec3" => "audio/eac3",
+                ".m3u" or ".m3u8" => PlaylistMimeContentType,
+                ".m4s" => "video/iso.segment",
+                ".mp3" => "audio/mpeg",
+                ".ts" => "video/MP2T",
+                ".vtt" or ".webvtt" => "text/vtt",
+                _ => FileContentTypeProvider.DefaultContentType
+            };
 
         public string SourceRelativePath { get; } = sourceRelativePath;
 

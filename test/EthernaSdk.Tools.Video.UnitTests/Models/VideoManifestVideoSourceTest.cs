@@ -61,7 +61,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                 totalSourceSize: 45678,
                 variants: [new("720p/playlist.m3u8", "720p", variantCodecs, variantSize)],
                 audioRenditions: [new("audio/playlist.m3u8", audioRenditionSize)],
-                additionalFiles: [new("720p/0.ts", SwarmReference.PlainZero)],
+                additionalFiles: [new("720p/0.ts", SwarmReference.PlainZero, false)],
                 directContentReference: SwarmReference.PlainZero);
     }
 }
