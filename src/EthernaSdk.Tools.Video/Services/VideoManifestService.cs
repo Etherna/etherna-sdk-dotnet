@@ -226,37 +226,47 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         // Helpers.
+        /// <summary>
+        /// Build the result of reading a manifest whose root document doesn't give even its schema version
+        /// </summary>
+        private PublishedVideoManifest BuildUnversionedManifest(SwarmReference manifestReference, string errorMessage)
+        {
+            var manifest = new PublishedVideoManifest(
+                manifestReference,
+                null,
+                [new ValidationError(ValidationErrorType.JsonConvert, errorMessage)]);
+            logger.PublishedVideoManifestRead(manifestReference, null, manifest.ValidationErrors.Count);
+
+            return manifest;
+        }
+
         private async Task<PublishedVideoManifest> GetPublishedVideoManifestAsync(
             SwarmReference manifestReference,
             SwarmResourceReader resourceReader,
             CancellationToken cancellationToken)
         {
-            JsonElement rootManifestJsonElement;
-            var rootManifestStream = await resourceReader.GetFileStreamAsync(
+            var rootManifestJsonElement = await ManifestSerializer.ReadDocumentAsync(
                 manifestReference,
+                resourceReader,
                 cancellationToken).ConfigureAwait(false);
-            await using (rootManifestStream.ConfigureAwait(false))
-            {
-                rootManifestJsonElement = await JsonSerializer.DeserializeAsync(
-                    rootManifestStream,
-                    PublishedManifestJsonSerializerContext.Default.JsonElement,
-                    cancellationToken).ConfigureAwait(false);
-            }
+            if (rootManifestJsonElement.ValueKind != JsonValueKind.Object)
+                return BuildUnversionedManifest(manifestReference, "The manifest is not a json object");
 
             // Find version.
-            var versionStr = rootManifestJsonElement.TryGetProperty("v", out var jsonVersion) ?
-                (jsonVersion.ValueKind == JsonValueKind.String ? jsonVersion.GetString() : null) :
-                "1.0"; //first version didn't have an identifier
-            if (!Version.TryParse(versionStr, out var version))
+            string? versionStr;
+            try
             {
-                var invalidManifest = new PublishedVideoManifest(
-                    manifestReference,
-                    null,
-                    [new ValidationError(ValidationErrorType.JsonConvert, $"Invalid manifest version: {versionStr}")]);
-                logger.PublishedVideoManifestRead(manifestReference, null, invalidManifest.ValidationErrors.Count);
-
-                return invalidManifest;
+                versionStr = rootManifestJsonElement.TryGetProperty("v", out var jsonVersion) ?
+                    (jsonVersion.ValueKind == JsonValueKind.String ? jsonVersion.GetString() : null) :
+                    "1.0"; //first version didn't have an identifier
             }
+            catch (InvalidOperationException)
+            {
+                //a string with an incomplete unicode escape can't be decoded
+                versionStr = null;
+            }
+            if (!Version.TryParse(versionStr, out var version))
+                return BuildUnversionedManifest(manifestReference, $"Invalid manifest version: {versionStr}");
 
             // Deserialize document.
             var (videoManifest, errors) = version.Major switch

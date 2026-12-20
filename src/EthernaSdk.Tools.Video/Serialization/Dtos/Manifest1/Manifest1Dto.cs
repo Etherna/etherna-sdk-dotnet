@@ -66,7 +66,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1
             var errors = new List<ValidationError>();
             
             foreach (var source in Sources ?? [])
-                errors.AddRange(source.GetValidationErrors());
+                errors.AddRange(source?.GetValidationErrors() ??
+                    [new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source is null")]);
 
             if (Thumbnail is not null)
                 errors.AddRange(Thumbnail.GetValidationErrors());

@@ -48,7 +48,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1
             if (string.IsNullOrWhiteSpace(Quality))
                 errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source has empty quality"));
 
-            if (!SwarmReference.IsValidReference(Reference))
+            if (Reference is null ||
+                !SwarmReference.IsValidReference(Reference))
                 errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Invalid reference"));
 
             return errors.ToArray();

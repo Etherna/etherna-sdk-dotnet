@@ -54,7 +54,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1
                 if (!int.TryParse(source.Key.Replace("w", "", StringComparison.OrdinalIgnoreCase), out var width) ||
                     width <= 0)
                     errors.Add(new ValidationError(ValidationErrorType.InvalidThumbnailSource, $"Thumbnail has wrong width"));
-                if (!SwarmReference.IsValidReference(source.Value))
+                if (source.Value is null ||
+                    !SwarmReference.IsValidReference(source.Value))
                     errors.Add(new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has an invalid reference"));
             }
 

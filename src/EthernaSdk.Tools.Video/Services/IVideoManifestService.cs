@@ -59,7 +59,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// <param name="manifestReference">The manifest root reference</param>
         /// <param name="chunkStore">The chunk store</param>
         /// <param name="cancellationToken">The cancellation token</param>
-        /// <returns>The published video manifest, with its validation errors</returns>
+        /// <returns>The published video manifest, with its validation errors. A malformed document is one of them: an
+        /// exception means that a read failed, or was canceled</returns>
         Task<PublishedVideoManifest> GetPublishedVideoManifestAsync(
             SwarmReference manifestReference,
             IReadOnlyChunkStore chunkStore,
@@ -74,7 +75,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// <param name="manifestReference">The manifest root reference</param>
         /// <param name="uFileProvider">The file provider, reading the files</param>
         /// <param name="cancellationToken">The cancellation token</param>
-        /// <returns>The published video manifest, with its validation errors</returns>
+        /// <returns>The published video manifest, with its validation errors. A malformed document is one of them: an
+        /// exception means that a read failed, or was canceled</returns>
         Task<PublishedVideoManifest> GetPublishedVideoManifestAsync(
             SwarmReference manifestReference,
             IUFileProvider uFileProvider,
