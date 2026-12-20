@@ -578,7 +578,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                         new(version, (preview, _) => preview["updatedAt"] = 1720111542000000, outOfRangeError),
                         new(version, (preview, _) => preview["duration"] = 999999999999999, outOfRangeError),
                         new(version, (preview, _) => preview["ownerAddress"] = "wrong",
-                            new ValidationError(ValidationErrorType.JsonConvert, $"The {(version == 1 ? "manifest" : "preview manifest")} has an invalid address")),
+                            new ValidationError(ValidationErrorType.JsonConvert, $"The {(version == 1 ? "manifest" : "preview manifest")} has an invalid value at $.ownerAddress")),
                         new(version, (preview, _) => preview["title"] = 5,
                             new ValidationError(ValidationErrorType.JsonConvert, $"The {(version == 1 ? "manifest" : "preview manifest")} has an invalid value at $.title")),
                         new(version, (_, details) => details["sources"] = new JsonArray((JsonNode?)null),
