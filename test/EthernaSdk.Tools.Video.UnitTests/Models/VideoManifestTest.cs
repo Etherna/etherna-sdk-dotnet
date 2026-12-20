@@ -131,12 +131,12 @@ namespace Etherna.Sdk.Tools.Video.Models
                                     audioRenditions: [new("audio/playlist.m3u8", 3000)],
                                     additionalFiles:
                                     [
-                                        new("720p/playlist.m3u8", SwarmReference.PlainZero),
-                                        new("720p/1.ts", SwarmReference.PlainZero),
-                                        new("360p/playlist.m3u8", SwarmReference.PlainZero),
-                                        new("360p/1.ts", SwarmReference.PlainZero),
-                                        new("audio/playlist.m3u8", SwarmReference.PlainZero),
-                                        new("audio/1.m4s", SwarmReference.PlainZero)
+                                        new("720p/playlist.m3u8", SwarmReference.PlainZero, true),
+                                        new("720p/1.ts", SwarmReference.PlainZero, false),
+                                        new("360p/playlist.m3u8", SwarmReference.PlainZero, true),
+                                        new("360p/1.ts", SwarmReference.PlainZero, false),
+                                        new("audio/playlist.m3u8", SwarmReference.PlainZero, true),
+                                        new("audio/1.m4s", SwarmReference.PlainZero, false)
                                     ],
                                     directContentReference: SwarmReference.PlainZero)
                             ],
@@ -273,7 +273,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                         totalSourceSize: 45678,
                         variants: [new("720p/playlist.m3u8", "720p", "av01.0.05M.08,mp4a.40.2", 40000)],
                         audioRenditions: [new("audio/playlist.m3u8", 5000)],
-                        additionalFiles: [new("720p/0.ts", SwarmReference.PlainZero)],
+                        additionalFiles: [new("720p/0.ts", SwarmReference.PlainZero, false)],
                         directContentReference: SwarmReference.PlainZero)
                 ],
                 thumbnail: new VideoManifestImage(

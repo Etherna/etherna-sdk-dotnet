@@ -206,12 +206,18 @@ namespace Etherna.Sdk.Tools.Video.Services
                                 audioRendition.TotalByteSize))
                             .ToArray(),
                         hlsEncoding.Variants.Cast<HlsVideoVariant>()
-                            .SelectMany(variant => variant.MediaFiles.Prepend(variant.EntryFile))
-                            .Concat(hlsEncoding.AudioRenditions.SelectMany(audioRendition =>
-                                audioRendition.MediaFiles.Prepend(audioRendition.PlaylistFile)))
-                            .Select(file => new VideoManifestVideoSourceAdditionalFile(
-                                GetManifestRelativePath(hlsEncoding, file),
-                                GetSwarmReference(file)))
+                            .Select(variant => (PlaylistFile: variant.EntryFile, variant.MediaFiles))
+                            .Concat(hlsEncoding.AudioRenditions.Select(audioRendition =>
+                                (audioRendition.PlaylistFile, audioRendition.MediaFiles)))
+                            .SelectMany(stream => stream.MediaFiles
+                                .Select(file => new VideoManifestVideoSourceAdditionalFile(
+                                    GetManifestRelativePath(hlsEncoding, file),
+                                    GetSwarmReference(file),
+                                    isPlaylist: false))
+                                .Prepend(new VideoManifestVideoSourceAdditionalFile(
+                                    GetManifestRelativePath(hlsEncoding, stream.PlaylistFile),
+                                    GetSwarmReference(stream.PlaylistFile),
+                                    isPlaylist: true)))
                             .ToArray(),
                         GetSwarmReference(hlsEncoding.MasterFile))
                 ],

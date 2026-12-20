@@ -1201,9 +1201,9 @@ namespace Etherna.Sdk.Tools.Video.Services
                         audioRenditions: [],
                         additionalFiles:
                         [
-                            new("720p/playlist.m3u8", SwarmReference.PlainZero),
-                            new("720p/1.ts", SwarmReference.PlainZero),
-                            new("720p/2.ts", SwarmReference.PlainZero)
+                            new("720p/playlist.m3u8", SwarmReference.PlainZero, true),
+                            new("720p/1.ts", SwarmReference.PlainZero, false),
+                            new("720p/2.ts", SwarmReference.PlainZero, false)
                         ],
                         directContentReference: SwarmReference.PlainZero)
                 ],

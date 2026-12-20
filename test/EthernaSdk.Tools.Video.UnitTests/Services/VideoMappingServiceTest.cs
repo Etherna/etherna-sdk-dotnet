@@ -475,12 +475,12 @@ namespace Etherna.Sdk.Tools.Video.Services
                             ],
                             [],
                             [
-                                new VideoManifestVideoSourceAdditionalFile("720p/playlist.m3u8", BuildReferenceHelper(2)),
-                                new VideoManifestVideoSourceAdditionalFile("720p/0.ts", BuildReferenceHelper(3)),
-                                new VideoManifestVideoSourceAdditionalFile("720p/1.ts", BuildReferenceHelper(4)),
-                                new VideoManifestVideoSourceAdditionalFile("360p/playlist.m3u8", BuildReferenceHelper(5)),
-                                new VideoManifestVideoSourceAdditionalFile("360p/0.ts", BuildReferenceHelper(6)),
-                                new VideoManifestVideoSourceAdditionalFile("360p/1.ts", BuildReferenceHelper(7))
+                                new VideoManifestVideoSourceAdditionalFile("720p/playlist.m3u8", BuildReferenceHelper(2), true),
+                                new VideoManifestVideoSourceAdditionalFile("720p/0.ts", BuildReferenceHelper(3), false),
+                                new VideoManifestVideoSourceAdditionalFile("720p/1.ts", BuildReferenceHelper(4), false),
+                                new VideoManifestVideoSourceAdditionalFile("360p/playlist.m3u8", BuildReferenceHelper(5), true),
+                                new VideoManifestVideoSourceAdditionalFile("360p/0.ts", BuildReferenceHelper(6), false),
+                                new VideoManifestVideoSourceAdditionalFile("360p/1.ts", BuildReferenceHelper(7), false)
                             ],
                             BuildReferenceHelper(1)))
                 ],
@@ -531,6 +531,64 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Equal(
                 expectedSource,
                 Assert.Single(publishedManifest.Manifest!.VideoSources.Select(s => (s.Uri, s.Metadata.Quality, s.Metadata.TotalSourceSize))));
+        }
+
+        [Fact]
+        public async Task BuildVideoManifest_PublishesAnHlsEncodingWhateverTheNamesOfItsFiles()
+        {
+            // Setup.
+            //playlists without the extension of a playlist, packed audio segments, and segments whose name tells no format
+            var audioRendition = new HlsAudioRendition(
+                await PublishSourceFileHelper(
+                    Path.Combine("video", "audio", "list"),
+                    "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\n0.aac\n#EXT-X-ENDLIST\n"),
+                [await PublishSourceFileHelper(Path.Combine("video", "audio", "0.aac"), "segment 0 of the audio")]);
+            var videoEncoding = new HlsVideoEncoding(
+                TimeSpan.FromSeconds(12),
+                Path.Combine(directory, "source", "video"),
+                await PublishSourceFileHelper(
+                    Path.Combine("video", "main"),
+                    "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"audio\",DEFAULT=YES,URI=\"audio/list\"\n" +
+                    "#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1280x720,AUDIO=\"aac\"\n720p/list\n"),
+                [
+                    new HlsVideoVariant(
+                        await PublishSourceFileHelper(
+                            Path.Combine("video", "720p", "list"),
+                            "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\n0\n#EXTINF:6.0,\n1.mkv\n#EXT-X-ENDLIST\n"),
+                        [
+                            await PublishSourceFileHelper(Path.Combine("video", "720p", "0"), "segment 0 of 720p"),
+                            await PublishSourceFileHelper(Path.Combine("video", "720p", "1.mkv"), "segment 1 of 720p")
+                        ],
+                        720,
+                        1280,
+                        null,
+                        audioRendition)
+                ],
+                [audioRendition]);
+
+            // Action.
+            var (manifest, publishedManifest) = await PublishEncodingHelper(videoEncoding);
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            //a playlist is served as one by what lists it, the other files by the format that their name tells
+            Assert.Equal(
+                [
+                    ("sources/hls/720p/0", "application/octet-stream", "0"),
+                    ("sources/hls/720p/1.mkv", "application/octet-stream", "1.mkv"),
+                    ("sources/hls/720p/list", "application/x-mpegURL", "list"),
+                    ("sources/hls/audio/0.aac", "audio/aac", "0.aac"),
+                    ("sources/hls/audio/list", "application/x-mpegURL", "list"),
+                    ("sources/hls/main", "application/x-mpegURL", "main")
+                ],
+                (await ListMantarayFilesHelper(publishedManifest.Reference))
+                    .Where(f => f.Path.StartsWith("sources/hls/", StringComparison.Ordinal)));
+
+            //and the video rebuilt from the manifest is published with the same one
+            Assert.Equal(manifest, videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt, "personal data"));
         }
 
         [Fact]

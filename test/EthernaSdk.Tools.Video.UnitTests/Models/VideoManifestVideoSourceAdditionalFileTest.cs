@@ -23,26 +23,43 @@ namespace Etherna.Sdk.Tools.Video.Models
         // Tests.
         [Theory]
         [InlineData("720p/playlist.m3u8", "application/x-mpegURL")] //an Hls playlist
+        [InlineData("720p/playlist.m3u", "application/x-mpegURL")]
         [InlineData("720p/0.ts", "video/MP2T")] //an MPEG-TS segment
         [InlineData("720p/init_0.mp4", "video/mp4")] //a fragmented MP4 initialization section
         [InlineData("720p/0.m4s", "video/iso.segment")] //a fragmented MP4 segment
-        public void MimeContentType_IsTheOneOfTheFile(string sourceRelativePath, string expectedMimeContentType)
+        [InlineData("720p/0.m4v", "video/mp4")]
+        [InlineData("720p/0.cmfv", "video/mp4")]
+        [InlineData("audio/0.m4a", "audio/mp4")]
+        [InlineData("audio/0.cmfa", "audio/mp4")]
+        [InlineData("audio/0.aac", "audio/aac")] //the packed audio segments
+        [InlineData("audio/0.ac3", "audio/ac3")]
+        [InlineData("audio/0.ec3", "audio/eac3")]
+        [InlineData("audio/0.mp3", "audio/mpeg")]
+        [InlineData("subtitles/0.vtt", "text/vtt")] //a WebVTT segment
+        [InlineData("subtitles/0.webvtt", "text/vtt")]
+        [InlineData("720p/0.TS", "video/MP2T")] //whatever its case
+        [InlineData("720p/0.mkv", "application/octet-stream")] //a format that Hls doesn't have
+        [InlineData("720p/0", "application/octet-stream")] //no extension
+        public void MimeContentType_IsTheOneOfTheFormatThatTheNameTells(string sourceRelativePath, string expectedMimeContentType)
         {
             // Setup.
-            var additionalFile = new VideoManifestVideoSourceAdditionalFile(sourceRelativePath, SwarmReference.PlainZero);
+            var additionalFile = new VideoManifestVideoSourceAdditionalFile(sourceRelativePath, SwarmReference.PlainZero, false);
 
             // Assert.
             Assert.Equal(expectedMimeContentType, additionalFile.MimeContentType);
         }
 
-        [Fact]
-        public void MimeContentType_ThrowsWithAnUnknownExtension()
+        [Theory]
+        [InlineData("720p/playlist.m3u8")]
+        [InlineData("720p/playlist")]
+        [InlineData("720p/playlist.ts")]
+        public void MimeContentType_IsTheOneOfAPlaylistWhateverItsName(string sourceRelativePath)
         {
             // Setup.
-            var additionalFile = new VideoManifestVideoSourceAdditionalFile("720p/0.mkv", SwarmReference.PlainZero);
+            var additionalFile = new VideoManifestVideoSourceAdditionalFile(sourceRelativePath, SwarmReference.PlainZero, true);
 
             // Assert.
-            Assert.Throws<NotSupportedException>(() => additionalFile.MimeContentType);
+            Assert.Equal("application/x-mpegURL", additionalFile.MimeContentType);
         }
     }
 }
