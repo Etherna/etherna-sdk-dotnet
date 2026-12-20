@@ -639,7 +639,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     (_, details) => details["sources"] = JsonNode.Parse(
                         """[{"type":"hls","path":"sources/hls/a.m3u8","size":1,"variants":[null],"audio":[null]}]"""),
                     new ValidationError(ValidationErrorType.InvalidVideoSource, "Video variant is null"),
-                    new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio rendition is null")));
+                    new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio stream is null")));
 
                 return tests.Select(t => new object[] { t });
             }
@@ -967,7 +967,7 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         [Theory]
         [InlineData("""{"path":"sources/mp4/720p/playlist.m3u8","quality":"720p","size":100}""", "[]", "Invalid video variant path")]
-        [InlineData("""{"path":"sources/hls/720p/playlist.m3u8","quality":"720p","size":100}""", """[{"path":"audio/playlist.m3u8","size":10}]""", "Invalid audio rendition path")]
+        [InlineData("""{"path":"sources/hls/720p/playlist.m3u8","quality":"720p","size":100}""", """[{"path":"audio/playlist.m3u8","size":10}]""", "Invalid audio stream path")]
         public async Task ParseManifestV3WithAPlaylistOutOfTheDirectoryOfItsSourceIsInvalidAsync(
             string variantJson,
             string audioJson,
@@ -990,7 +990,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 TestContext.Current.CancellationToken);
 
             // Assert.
-            //the variants and the audio renditions of an Hls source are in its directory, as the source
+            //the variants and the audio streams of an Hls source are in its directory, as the source
             Assert.Null(publishedManifest.Manifest);
             Assert.Equal(
                 [(ValidationErrorType.InvalidVideoSource, expectedErrorMessage)],
@@ -1198,7 +1198,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                         quality: null,
                         totalSourceSize: 45678,
                         variants: [new("720p/playlist.m3u8", "720p", "avc1.64001f,mp4a.40.2", 45000)],
-                        audioRenditions: [],
+                        audioStreams: [],
                         additionalFiles:
                         [
                             new("720p/playlist.m3u8", SwarmReference.PlainZero, true),

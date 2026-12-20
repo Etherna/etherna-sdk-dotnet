@@ -18,7 +18,7 @@ namespace Etherna.Sdk.Tools.Video.Models
 {
     /// <summary>
     /// A variant stream of an HLS master playlist: its playlist, the resolution and the codecs it declares, and the
-    /// group of the audio renditions it plays with.
+    /// group of the audio renditions it plays with. An i-frame stream too, which plays with none.
     /// </summary>
     public sealed class HlsStreamInfo
     {
@@ -28,11 +28,13 @@ namespace Etherna.Sdk.Tools.Video.Models
             int? width,
             int? height,
             string? codecs,
-            string? audioGroupId)
+            string? audioGroupId,
+            bool isAudioOnly)
         {
             AudioGroupId = audioGroupId;
             Codecs = codecs;
             Height = height;
+            IsAudioOnly = isAudioOnly;
             Uri = uri;
             Width = width;
         }
@@ -52,6 +54,13 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// The height of the resolution, null when the stream declares none
         /// </summary>
         public int? Height { get; }
+
+        /// <summary>
+        /// True when the playlist tells that the stream has the audio alone: it declares no resolution, and its codecs
+        /// are all audio ones, or its playlist is the one of an audio rendition. False for a stream with a video, and
+        /// for one that declares no resolution without telling why: only who reads its media knows what it has
+        /// </summary>
+        public bool IsAudioOnly { get; }
 
         /// <summary>
         /// The uri of the stream playlist, as the master playlist lists it: relative to its directory, or absolute

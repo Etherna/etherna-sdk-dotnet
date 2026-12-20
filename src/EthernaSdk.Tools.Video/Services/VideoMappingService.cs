@@ -61,10 +61,10 @@ namespace Etherna.Sdk.Tools.Video.Services
                 {
                     //the master playlist is the only source of a v3 manifest, and the only one without a size in a v2
                     //one, which lists the playlists of the streams and of the audio renditions too
-                    var masterAddress = (schemaMajorVersion == 2 ?
-                            manifest.VideoSources.Single(s => s.Metadata.TotalSourceSize == 0) :
-                            manifest.VideoSources.Single())
-                        .Uri.ToSwarmAddress(manifestReference);
+                    var masterSource = schemaMajorVersion == 2 ?
+                        manifest.VideoSources.Single(s => s.Metadata.TotalSourceSize == 0) :
+                        manifest.VideoSources.Single();
+                    var masterAddress = masterSource.Uri.ToSwarmAddress(manifestReference);
                     var masterFile = await uFileProvider.BuildSwarmFileAsync(
                         masterAddress,
                         chunkStore,
@@ -74,10 +74,28 @@ namespace Etherna.Sdk.Tools.Video.Services
                             cancellationToken).ConfigureAwait(false) ??
                         throw new InvalidOperationException("Invalid master playlist");
 
+                    /* A stream that declares no resolution, and doesn't tell that it has the audio alone, is a variant
+                     * of the video when the manifest lists it as one: its quality gives the height. Any other has the
+                     * audio alone. */
+                    var qualities = (schemaMajorVersion == 2 ?
+                            manifest.VideoSources.Select(s => (s.Uri, Quality: s.Metadata.Quality)) :
+                            masterSource.Metadata.Variants.Select(v => (v.Uri, Quality: (string?)v.Variant.Quality)))
+                        .Where(v => v.Quality is not null)
+                        .DistinctBy(v => v.Uri.ToSwarmAddress(manifestReference))
+                        .ToDictionary(v => v.Uri.ToSwarmAddress(manifestReference), v => v.Quality!);
+                    Dictionary<string, (int Width, int Height)?> streamResolutions = new(StringComparer.Ordinal);
+                    foreach (var stream in masterPlaylist.Streams.Where(s => s is { Height: null, IsAudioOnly: false }))
+                        streamResolutions[stream.Uri] = qualities.TryGetValue(
+                            HlsService.CombinePlaylistAddress(masterAddress, stream.Uri)!.Value,
+                            out var quality) ?
+                            GetResolution(quality, manifest.AspectRatio) :
+                            null;
+
                     var hlsEncoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
                         masterFile,
                         masterAddress,
                         masterPlaylist,
+                        streamResolutions,
                         chunkStore,
                         cancellationToken).ConfigureAwait(false);
 
@@ -88,7 +106,9 @@ namespace Etherna.Sdk.Tools.Video.Services
                         hlsEncoding.EncodingDirectoryPath,
                         hlsEncoding.MasterFile,
                         hlsEncoding.Variants.Cast<HlsVideoVariant>().ToArray(),
-                        hlsEncoding.AudioRenditions.ToArray());
+                        hlsEncoding.AudioVariants.ToArray(),
+                        hlsEncoding.Renditions.ToArray(),
+                        hlsEncoding.IFramePlaylists.ToArray());
                     break;
                 }
                 case [VideoType.Mp4]:
@@ -99,16 +119,14 @@ namespace Etherna.Sdk.Tools.Video.Services
                         if (source.Quality is null)
                             throw new InvalidOperationException($"The source {uri} declares no quality");
 
-                        //the width comes from the aspect ratio of the manifest, the one of the widest variant: rounded,
-                        //it is exact for that variant, so the rebuilt video keeps the ratio
-                        var height = int.Parse(source.Quality.TrimEnd('p'), CultureInfo.InvariantCulture);
+                        var (width, height) = GetResolution(source.Quality, manifest.AspectRatio);
                         variants.Add(new SingleFileVideoVariant(
                             await uFileProvider.BuildSwarmFileAsync(
                                 uri.ToSwarmAddress(manifestReference),
                                 chunkStore,
                                 cancellationToken).ConfigureAwait(false),
                             height,
-                            (int)Math.Round(height * manifest.AspectRatio)));
+                            width));
                     }
 
                     //the directory of the encoding is the one of the mp4 sources in the manifest: a new manifest
@@ -182,10 +200,13 @@ namespace Etherna.Sdk.Tools.Video.Services
             // Video sources.
             VideoManifestVideoSource[] videoSources = video.VideoEncoding switch
             {
-                //an Hls encoding has one source, its master playlist, with the variants and the audio renditions it
-                //lists, each with the bytes of its files: what a whole view weighs at each quality. Their playlists,
-                //initialization sections and segments are not entry points, and they are listed for the mantaray
-                //manifest. The size of the source is the one of the whole encoding
+                //an Hls encoding has one source, its master playlist, with the variants and the audio streams it lists,
+                //each with the bytes of its files: what a whole view weighs at each quality, and a whole listening. An
+                //audio stream is an audio rendition, or a variant with the audio alone: more of them can have the same
+                //playlist, which is listed once. Every playlist of the encoding, with its initialization sections and
+                //its segments, is not an entry point, and it is listed for the mantaray manifest: also the ones that
+                //the manifest doesn't tell, as the subtitles and the i-frame streams, which a player finds in the
+                //master playlist. The size of the source is the one of the whole encoding
                 HlsVideoEncoding hlsEncoding =>
                 [
                     new VideoManifestVideoSource(
@@ -200,24 +221,22 @@ namespace Etherna.Sdk.Tools.Video.Services
                                 variant.Codecs,
                                 variant.TotalByteSize))
                             .ToArray(),
-                        hlsEncoding.AudioRenditions
-                            .Select(audioRendition => new VideoManifestVideoSourceAudioRendition(
-                                GetManifestRelativePath(hlsEncoding, audioRendition.PlaylistFile),
-                                audioRendition.TotalByteSize))
+                        hlsEncoding.Renditions.Where(rendition => rendition.Type == HlsRenditionType.Audio)
+                            .Concat<HlsStreamBase>(hlsEncoding.AudioVariants)
+                            .DistinctBy(audioStream => audioStream.PlaylistFile.UUri)
+                            .Select(audioStream => new VideoManifestVideoSourceAudio(
+                                GetManifestRelativePath(hlsEncoding, audioStream.PlaylistFile),
+                                audioStream.TotalByteSize))
                             .ToArray(),
-                        hlsEncoding.Variants.Cast<HlsVideoVariant>()
-                            .Select(variant => (PlaylistFile: variant.EntryFile, variant.MediaFiles))
-                            .Concat(hlsEncoding.AudioRenditions.Select(audioRendition =>
-                                (audioRendition.PlaylistFile, audioRendition.MediaFiles)))
-                            .SelectMany(stream => stream.MediaFiles
-                                .Select(file => new VideoManifestVideoSourceAdditionalFile(
-                                    GetManifestRelativePath(hlsEncoding, file),
-                                    GetSwarmReference(file),
-                                    isPlaylist: false))
-                                .Prepend(new VideoManifestVideoSourceAdditionalFile(
-                                    GetManifestRelativePath(hlsEncoding, stream.PlaylistFile),
-                                    GetSwarmReference(stream.PlaylistFile),
-                                    isPlaylist: true)))
+                        hlsEncoding.PlaylistFiles
+                            .Select(file => new VideoManifestVideoSourceAdditionalFile(
+                                GetManifestRelativePath(hlsEncoding, file),
+                                GetSwarmReference(file),
+                                isPlaylist: true))
+                            .Concat(hlsEncoding.MediaFiles.Select(file => new VideoManifestVideoSourceAdditionalFile(
+                                GetManifestRelativePath(hlsEncoding, file),
+                                GetSwarmReference(file),
+                                isPlaylist: false)))
                             .ToArray(),
                         GetSwarmReference(hlsEncoding.MasterFile))
                 ],
@@ -283,6 +302,17 @@ namespace Etherna.Sdk.Tools.Video.Services
                 //the system joins a relative path with its own separator, while a manifest path is a uri
                 Path.GetRelativePath(videoEncoding.EncodingDirectoryPath, file.UUri.OriginalUri)
                     .Replace(Path.DirectorySeparatorChar, '/');
+
+        /// <summary>
+        /// Get the resolution of a video from its quality in a manifest, which gives the height. The width comes from the
+        /// aspect ratio of the manifest, the one of the widest variant: rounded, it is exact for that variant, so the
+        /// rebuilt video keeps the ratio
+        /// </summary>
+        private static (int Width, int Height) GetResolution(string quality, float aspectRatio)
+        {
+            var height = int.Parse(quality.TrimEnd('p'), CultureInfo.InvariantCulture);
+            return ((int)Math.Round(height * aspectRatio), height);
+        }
 
         //the file is named without its uri, which can carry credentials when it is online
         private static SwarmReference GetSwarmReference(FileBase file) =>

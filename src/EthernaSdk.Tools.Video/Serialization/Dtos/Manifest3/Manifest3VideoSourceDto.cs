@@ -34,7 +34,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
             SwarmUri path,
             long size,
             IEnumerable<Manifest3VideoSourceVariantDto>? variants,
-            IEnumerable<Manifest3VideoSourceAudioRenditionDto>? audio)
+            IEnumerable<Manifest3VideoSourceAudioDto>? audio)
         {
             Audio = audio;
             Quality = quality;
@@ -55,7 +55,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
 
         //of an Hls source, as its master playlist lists them
         public IEnumerable<Manifest3VideoSourceVariantDto>? Variants { get; set; }
-        public IEnumerable<Manifest3VideoSourceAudioRenditionDto>? Audio { get; set; }
+        public IEnumerable<Manifest3VideoSourceAudioDto>? Audio { get; set; }
 
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? ExtraElements { get; set; }
@@ -80,7 +80,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
                      !Enum.IsDefined(videoType))
                 errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source has unknown type"));
 
-            //an Hls source lists the variants and the audio renditions of its master playlist, and no other source
+            //an Hls source lists the variants and the audio streams of its master playlist, and no other source
             //has them
             if (string.Equals(Type, nameof(VideoType.Hls), StringComparison.OrdinalIgnoreCase))
             {
@@ -90,13 +90,13 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
             else if (Variants is not null || Audio is not null)
                 errors.Add(new ValidationError(
                     ValidationErrorType.InvalidVideoSource,
-                    "Only an Hls video source has variants and audio renditions"));
+                    "Only an Hls video source has variants and audio streams"));
             foreach (var variant in Variants ?? [])
                 errors.AddRange(variant?.GetValidationErrors() ??
                     [new ValidationError(ValidationErrorType.InvalidVideoSource, "Video variant is null")]);
-            foreach (var audioRendition in Audio ?? [])
-                errors.AddRange(audioRendition?.GetValidationErrors() ??
-                    [new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio rendition is null")]);
+            foreach (var audioStream in Audio ?? [])
+                errors.AddRange(audioStream?.GetValidationErrors() ??
+                    [new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio stream is null")]);
 
             return errors.ToArray();
         }

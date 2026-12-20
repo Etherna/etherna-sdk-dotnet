@@ -27,7 +27,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         string? quality,
         long totalSourceSize,
         VideoManifestVideoSourceVariant[] variants,
-        VideoManifestVideoSourceAudioRendition[] audioRenditions,
+        VideoManifestVideoSourceAudio[] audioStreams,
         VideoManifestVideoSourceAdditionalFile[] additionalFiles,
         SwarmReference? directContentReference)
     {
@@ -40,11 +40,11 @@ namespace Etherna.Sdk.Tools.Video.Models
             additionalFiles.Select(f => (BuildUri(f.SourceRelativePath), f));
 
         /// <summary>
-        /// The audio renditions that the master playlist of an Hls source of a 3.0 manifest lists, with the bytes of
-        /// their files. Empty for any other source
+        /// The audio streams that the master playlist of an Hls source of a 3.0 manifest lists, with the bytes of
+        /// their files: its audio renditions, and its variant streams with the audio alone. Empty for any other source
         /// </summary>
-        public IEnumerable<(SwarmUri Uri, VideoManifestVideoSourceAudioRendition AudioRendition)> AudioRenditions =>
-            audioRenditions.Select(r => (BuildUri(r.SourceRelativePath), r));
+        public IEnumerable<(SwarmUri Uri, VideoManifestVideoSourceAudio AudioStream)> AudioStreams =>
+            audioStreams.Select(r => (BuildUri(r.SourceRelativePath), r));
 
         /// <summary>
         /// Content direct swarm reference. Used to link internal mantaray path to resource. A manifest read from Swarm
@@ -81,7 +81,8 @@ namespace Etherna.Sdk.Tools.Video.Models
 
         /// <summary>
         /// The bytes of the source, with every file it leads to: the file of an Mp4 source, the master playlist with
-        /// its variants and its audio renditions for the Hls source of a 3.0 manifest, a stream for a 2.x one
+        /// every playlist it lists and their files, each counted once, for the Hls source of a 3.0 manifest, a stream
+        /// for a 2.x one
         /// </summary>
         public long TotalSourceSize { get; } = totalSourceSize;
 
@@ -111,7 +112,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                    TotalSourceSize.Equals(other.TotalSourceSize) &&
                    VideoType.Equals(other.VideoType) &&
                    AdditionalFiles.SequenceEqual(other.AdditionalFiles) &&
-                   AudioRenditions.SequenceEqual(other.AudioRenditions) &&
+                   AudioStreams.SequenceEqual(other.AudioStreams) &&
                    Variants.SequenceEqual(other.Variants);
         }
 
@@ -127,8 +128,8 @@ namespace Etherna.Sdk.Tools.Video.Models
             hashCode.Add(VideoType);
             foreach (var additionalFile in AdditionalFiles)
                 hashCode.Add(additionalFile);
-            foreach (var audioRendition in AudioRenditions)
-                hashCode.Add(audioRendition);
+            foreach (var audioStream in AudioStreams)
+                hashCode.Add(audioStream);
             foreach (var variant in Variants)
                 hashCode.Add(variant);
             return hashCode.ToHashCode();

@@ -30,7 +30,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
                 Path = "sources/hls/master.m3u8",
                 Size = 42,
                 Type = "hls",
-                Audio = [new Manifest3VideoSourceAudioRenditionDto { Path = "sources/hls/audio/playlist.m3u8", Size = 10 }]
+                Audio = [new Manifest3VideoSourceAudioDto { Path = "sources/hls/audio/playlist.m3u8", Size = 10 }]
             };
 
             // Action.
@@ -43,7 +43,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
         [Theory]
         [InlineData(true, false)]
         [InlineData(false, true)]
-        public void VerifyOnlyAnHlsSourceHasVariantsAndAudioRenditions(bool hasVariants, bool hasAudio)
+        public void VerifyOnlyAnHlsSourceHasVariantsAndAudioStreams(bool hasVariants, bool hasAudio)
         {
             // Setup.
             var videoSource = new Manifest3VideoSourceDto
@@ -56,7 +56,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
                     [new Manifest3VideoSourceVariantDto { Path = "sources/mp4/720p/playlist.m3u8", Quality = "720p" }] :
                     null,
                 Audio = hasAudio ?
-                    [new Manifest3VideoSourceAudioRenditionDto { Path = "sources/mp4/audio/playlist.m3u8" }] :
+                    [new Manifest3VideoSourceAudioDto { Path = "sources/mp4/audio/playlist.m3u8" }] :
                     null
             };
 
@@ -65,7 +65,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
 
             // Assert.
             Assert.Equal(
-                [new ValidationError(ValidationErrorType.InvalidVideoSource, "Only an Hls video source has variants and audio renditions")],
+                [new ValidationError(ValidationErrorType.InvalidVideoSource, "Only an Hls video source has variants and audio streams")],
                 errors);
         }
 
@@ -93,7 +93,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
         }
 
         [Fact]
-        public void VerifyTheAudioRenditions()
+        public void VerifyTheAudioStreams()
         {
             // Setup.
             var videoSource = new Manifest3VideoSourceDto
@@ -102,14 +102,14 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
                 Size = 42,
                 Type = "hls",
                 Variants = [new Manifest3VideoSourceVariantDto { Path = "sources/hls/720p/playlist.m3u8", Quality = "720p" }],
-                Audio = [new Manifest3VideoSourceAudioRenditionDto()]
+                Audio = [new Manifest3VideoSourceAudioDto()]
             };
 
             // Action.
             var errors = videoSource.GetValidationErrors();
 
             // Assert.
-            Assert.Equal([new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio rendition has empty path")], errors);
+            Assert.Equal([new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio stream has empty path")], errors);
         }
     }
 }

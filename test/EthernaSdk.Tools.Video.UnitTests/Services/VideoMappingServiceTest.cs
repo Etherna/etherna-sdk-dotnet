@@ -117,7 +117,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 files.Select(f => f.FileName));
             Assert.Equal(
                 manifest.VideoSources.Single().Metadata.AdditionalFiles.Select(f => (SwarmReference?)f.File.SwarmReference),
-                files.Select(f => f.SwarmReference));
+                encoding.PlaylistFiles.Concat(encoding.MediaFiles).Select(f => f.SwarmReference));
 
             //and so the sizes, the paths and the files of the manifest are the same again
             Assert.Equal(manifest, videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt, "personal data"));
@@ -161,8 +161,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Equal([(720, 1280), (360, 640)], encoding.Variants.Select(v => (v.Height, v.Width)));
 
             //the files are the ones of the manifest, with their references, and they stay on Swarm
-            var files = encoding.Variants.Cast<HlsVideoVariant>()
-                .SelectMany(v => v.MediaFiles.Prepend(v.EntryFile))
+            var files = encoding.PlaylistFiles.Concat(encoding.MediaFiles)
                 .Prepend(encoding.MasterFile)
                 .ToArray();
             Assert.Equal(
@@ -193,6 +192,91 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             //the video rebuilt from it is the one published, with every file it leads to
             Assert.Equal(manifest, videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt, "personal data"));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task BuildVideoAsync_RebuildsEveryPlaylistOfAnHlsEncoding(bool asManifest2)
+        {
+            // Setup.
+            var (manifest, publishedManifest) = await PublishHlsVideoWithEveryPlaylistHelper(asManifest2);
+
+            // Action.
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            //the second stream declares no resolution: it is the variant that the manifest lists, with the height of
+            //its quality and the width that the aspect ratio of the manifest gives
+            var encoding = Assert.IsType<HlsVideoEncoding>(video.VideoEncoding);
+            Assert.Equal(
+                [("720p", 720, 1280), ("360p", 360, 640)],
+                encoding.Variants.Select(v => (GetStreamNameHelper(v.EntryFile), v.Height, v.Width)));
+
+            //the last stream declares nothing, and the manifest doesn't list it as a variant: it has the audio alone,
+            //as the one that tells it with its codecs
+            Assert.Equal(
+                [("en", "mp4a.40.2"), ("low", null)],
+                encoding.AudioVariants.Select(v => (GetStreamNameHelper(v.PlaylistFile), v.Codecs)));
+            Assert.Equal(
+                [
+                    (HlsRenditionType.Audio, "English", "en", "en"),
+                    (HlsRenditionType.Audio, "Italiano", "it", "it"),
+                    (HlsRenditionType.Subtitles, "English", "en", "subs")
+                ],
+                encoding.Renditions.Select(r => (r.Type, r.Name!, r.Language!, GetStreamNameHelper(r.PlaylistFile))));
+            Assert.Equal(
+                ["iframes.m3u8"],
+                encoding.IFramePlaylists.Select(p => p.PlaylistFile.FileName));
+
+            //and so the manifest is the same again, with every file
+            Assert.Equal(manifest, videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt, "personal data"));
+        }
+
+        [Fact]
+        public async Task BuildVideoAsync_RefusesAStreamWithAVideoThatTheManifestDoesNotTell()
+        {
+            // Setup.
+            //a manifest written without the variant of the stream that declares no resolution
+            var (manifest, publishedManifest) = await PublishHlsVideoWithEveryPlaylistHelper();
+            var (masterUri, masterSource) = manifest.VideoSources.Single();
+            var alteredManifest = VideoManifest.BuildManifestV3(
+                manifest.AspectRatio,
+                manifest.CreatedAt,
+                manifest.Description,
+                manifest.Duration,
+                manifest.IsNsfw,
+                manifest.Title,
+                manifest.OwnerEthAddress,
+                null,
+                [
+                    new VideoManifestVideoSource(
+                        masterSource.SourceRelativePath,
+                        VideoType.Hls,
+                        null,
+                        masterSource.TotalSourceSize,
+                        masterSource.Variants.Select(v => v.Variant).Where(v => v.Quality != "360p").ToArray(),
+                        masterSource.AudioStreams.Select(a => a.AudioStream).ToArray(),
+                        masterSource.AdditionalFiles.Select(f => f.File).ToArray(),
+                        masterSource.ContentSwarmReference)
+                ],
+                manifest.Thumbnail!,
+                manifest.CaptionSources.Select(c => c.Source).ToArray());
+
+            // Action.
+            var video = await videoMappingService.BuildVideoAsync(
+                new PublishedVideoManifest(publishedManifest.Reference, alteredManifest, [], publishedManifest.SchemaVersion),
+                chunkStore,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            //what a manifest doesn't list as a variant has the audio alone
+            var encoding = Assert.IsType<HlsVideoEncoding>(video.VideoEncoding);
+            Assert.Equal(["720p"], encoding.Variants.Select(v => GetStreamNameHelper(v.EntryFile)));
+            Assert.Equal(["360p", "en", "low"], encoding.AudioVariants.Select(v => GetStreamNameHelper(v.PlaylistFile)));
         }
 
         [Fact]
@@ -253,7 +337,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             //the audio rendition is read again from the master playlist, with its files and the references they were
             //published with
             var encoding = Assert.IsType<HlsVideoEncoding>(video.VideoEncoding);
-            var audioRendition = Assert.Single(encoding.AudioRenditions);
+            var audioRendition = Assert.Single(encoding.Renditions);
             var files = audioRendition.MediaFiles.Prepend(audioRendition.PlaylistFile).ToArray();
             Assert.Equal(["playlist.m3u8", "init_3.mp4", "0.m4s", "1.m4s"], files.Select(f => f.FileName));
             Assert.Equal(
@@ -459,8 +543,8 @@ namespace Etherna.Sdk.Tools.Video.Services
             // Assert.
             //the master playlist lists the streams: it is the only source, with the size of the whole encoding, and
             //it lists each variant with its quality, its codecs, when the encoding knows them, and the bytes of its
-            //files, the weight of a whole view at that quality. The playlists and the segments of the streams are its
-            //additional files. Every path is relative to the directory of the encoding, with '/' on every system
+            //files, the weight of a whole view at that quality. The playlists of the streams, and then their segments,
+            //are its additional files. Every path is relative to the directory of the encoding, with '/' on every system
             Assert.Equal(
                 [
                     (new SwarmUri("sources/hls/master.m3u8", UriKind.Relative),
@@ -476,9 +560,9 @@ namespace Etherna.Sdk.Tools.Video.Services
                             [],
                             [
                                 new VideoManifestVideoSourceAdditionalFile("720p/playlist.m3u8", BuildReferenceHelper(2), true),
+                                new VideoManifestVideoSourceAdditionalFile("360p/playlist.m3u8", BuildReferenceHelper(5), true),
                                 new VideoManifestVideoSourceAdditionalFile("720p/0.ts", BuildReferenceHelper(3), false),
                                 new VideoManifestVideoSourceAdditionalFile("720p/1.ts", BuildReferenceHelper(4), false),
-                                new VideoManifestVideoSourceAdditionalFile("360p/playlist.m3u8", BuildReferenceHelper(5), true),
                                 new VideoManifestVideoSourceAdditionalFile("360p/0.ts", BuildReferenceHelper(6), false),
                                 new VideoManifestVideoSourceAdditionalFile("360p/1.ts", BuildReferenceHelper(7), false)
                             ],
@@ -503,22 +587,22 @@ namespace Etherna.Sdk.Tools.Video.Services
                 expectedSource,
                 Assert.Single(manifest.VideoSources.Select(s => (s.Uri, s.Metadata.Quality, s.Metadata.TotalSourceSize))));
 
-            //the playlist, the initialization section and the segments of each stream, then the ones of the audio
-            //rendition, are its additional files, for the mantaray manifest, with their content type
+            //the playlists of the streams and of the audio rendition, then the initialization section and the segments
+            //of each, are its additional files, for the mantaray manifest, with their content type
             Assert.Equal(
                 [
                     (new SwarmUri("sources/hls/720p/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
+                    (new SwarmUri("sources/hls/360p/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
+                    (new SwarmUri("sources/hls/360p-avc1/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
+                    (new SwarmUri("sources/hls/audio/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
                     (new SwarmUri("sources/hls/720p/init_0.mp4", UriKind.Relative), "video/mp4"),
                     (new SwarmUri("sources/hls/720p/0.m4s", UriKind.Relative), "video/iso.segment"),
                     (new SwarmUri("sources/hls/720p/1.m4s", UriKind.Relative), "video/iso.segment"),
-                    (new SwarmUri("sources/hls/360p/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
                     (new SwarmUri("sources/hls/360p/init_1.mp4", UriKind.Relative), "video/mp4"),
                     (new SwarmUri("sources/hls/360p/0.m4s", UriKind.Relative), "video/iso.segment"),
                     (new SwarmUri("sources/hls/360p/1.m4s", UriKind.Relative), "video/iso.segment"),
-                    (new SwarmUri("sources/hls/360p-avc1/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
                     (new SwarmUri("sources/hls/360p-avc1/init_2.mp4", UriKind.Relative), "video/mp4"),
                     (new SwarmUri("sources/hls/360p-avc1/0.m4s", UriKind.Relative), "video/iso.segment"),
-                    (new SwarmUri("sources/hls/audio/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
                     (new SwarmUri("sources/hls/audio/init_3.mp4", UriKind.Relative), "video/mp4"),
                     (new SwarmUri("sources/hls/audio/0.m4s", UriKind.Relative), "video/iso.segment"),
                     (new SwarmUri("sources/hls/audio/1.m4s", UriKind.Relative), "video/iso.segment")
@@ -534,15 +618,77 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Fact]
+        public async Task BuildVideoManifest_ListsEveryPlaylistOfAnHlsEncodingOnce()
+        {
+            // Action.
+            var (manifest, publishedManifest) = await PublishHlsVideoWithEveryPlaylistHelper();
+
+            // Assert.
+            //the source has the size of the files of the encoding, each counted once
+            var (_, source) = Assert.Single(manifest.VideoSources);
+            var encodingDirectory = new DirectoryInfo(Path.Combine(directory, "source", "video"));
+            Assert.Equal(
+                encodingDirectory.GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length),
+                source.TotalSourceSize);
+
+            //it tells the variants of the video, and the playlists with the audio alone, each once: the ones of the
+            //audio renditions, and then the ones of the streams with the audio alone
+            Assert.Equal(
+                [
+                    (new SwarmUri("sources/hls/720p/playlist.m3u8", UriKind.Relative), "720p", "avc1.64001f,mp4a.40.2"),
+                    (new SwarmUri("sources/hls/360p/playlist.m3u8", UriKind.Relative), "360p", null)
+                ],
+                source.Variants.Select(v => (v.Uri, v.Variant.Quality, v.Variant.Codecs)));
+            Assert.Equal(
+                new[] { "en", "it", "low" }.Select(name => (
+                    new SwarmUri($"sources/hls/{name}/playlist.m3u8", UriKind.Relative),
+                    encodingDirectory.GetDirectories(name).Single().GetFiles().Sum(f => f.Length))),
+                source.AudioStreams.Select(a => (a.Uri, a.AudioStream.TotalSourceSize)));
+
+            //every playlist, also the ones that the manifest doesn't tell, and then every file they list, are its
+            //additional files, each once and with its content type
+            Assert.Equal(
+                [
+                    (new SwarmUri("sources/hls/720p/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
+                    (new SwarmUri("sources/hls/360p/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
+                    (new SwarmUri("sources/hls/en/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
+                    (new SwarmUri("sources/hls/low/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
+                    (new SwarmUri("sources/hls/it/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
+                    (new SwarmUri("sources/hls/subs/playlist.m3u8", UriKind.Relative), "application/x-mpegURL"),
+                    (new SwarmUri("sources/hls/720p/iframes.m3u8", UriKind.Relative), "application/x-mpegURL"),
+                    (new SwarmUri("sources/hls/720p/0.ts", UriKind.Relative), "video/MP2T"),
+                    (new SwarmUri("sources/hls/360p/0.ts", UriKind.Relative), "video/MP2T"),
+                    (new SwarmUri("sources/hls/en/0.aac", UriKind.Relative), "audio/aac"),
+                    (new SwarmUri("sources/hls/low/0.aac", UriKind.Relative), "audio/aac"),
+                    (new SwarmUri("sources/hls/it/0.aac", UriKind.Relative), "audio/aac"),
+                    (new SwarmUri("sources/hls/subs/0.vtt", UriKind.Relative), "text/vtt")
+                ],
+                source.AdditionalFiles.Select(f => (f.Uri, f.File.MimeContentType)));
+
+            //the manifest is published valid, with every file of the directory of the encoding at its path
+            Assert.Empty(publishedManifest.ValidationErrors);
+            Assert.Equal(
+                encodingDirectory.GetFiles("*", SearchOption.AllDirectories)
+                    .Select(f => "sources/hls/" + Path.GetRelativePath(encodingDirectory.FullName, f.FullName).Replace(Path.DirectorySeparatorChar, '/'))
+                    .Order(StringComparer.Ordinal),
+                (await ListMantarayFilesHelper(publishedManifest.Reference))
+                    .Select(f => f.Path)
+                    .Where(path => path.StartsWith("sources/", StringComparison.Ordinal)));
+        }
+
+        [Fact]
         public async Task BuildVideoManifest_PublishesAnHlsEncodingWhateverTheNamesOfItsFiles()
         {
             // Setup.
             //playlists without the extension of a playlist, packed audio segments, and segments whose name tells no format
-            var audioRendition = new HlsAudioRendition(
+            var audioRendition = new HlsRendition(
                 await PublishSourceFileHelper(
                     Path.Combine("video", "audio", "list"),
                     "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\n0.aac\n#EXT-X-ENDLIST\n"),
-                [await PublishSourceFileHelper(Path.Combine("video", "audio", "0.aac"), "segment 0 of the audio")]);
+                [await PublishSourceFileHelper(Path.Combine("video", "audio", "0.aac"), "segment 0 of the audio")],
+                HlsRenditionType.Audio,
+                "audio",
+                null);
             var videoEncoding = new HlsVideoEncoding(
                 TimeSpan.FromSeconds(12),
                 Path.Combine(directory, "source", "video"),
@@ -564,7 +710,9 @@ namespace Etherna.Sdk.Tools.Video.Services
                         null,
                         audioRendition)
                 ],
-                [audioRendition]);
+                [],
+                [audioRendition],
+                []);
 
             // Action.
             var (manifest, publishedManifest) = await PublishEncodingHelper(videoEncoding);
@@ -621,7 +769,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 source.Variants.Select(v => (v.Uri, v.Variant.Quality, v.Variant.Codecs, v.Variant.TotalSourceSize)));
             Assert.Equal(
                 expectedAudioRenditions,
-                source.AudioRenditions.Select(r => (r.Uri, r.AudioRendition.TotalSourceSize)));
+                source.AudioStreams.Select(r => (r.Uri, r.AudioStream.TotalSourceSize)));
 
             //the manifest read back lists them the same
             var publishedSource = Assert.Single(publishedManifest.Manifest!.VideoSources).Metadata;
@@ -630,7 +778,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                 publishedSource.Variants.Select(v => (v.Uri, v.Variant.Quality, v.Variant.Codecs, v.Variant.TotalSourceSize)));
             Assert.Equal(
                 expectedAudioRenditions,
-                publishedSource.AudioRenditions.Select(r => (r.Uri, r.AudioRendition.TotalSourceSize)));
+                publishedSource.AudioStreams.Select(r => (r.Uri, r.AudioStream.TotalSourceSize)));
         }
 
         [Fact]
@@ -681,6 +829,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                         null,
                         null)
                 ],
+                [],
+                [],
                 []));
 
             // Action.
@@ -903,7 +1053,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     null)
             ];
 
-            return new HlsVideoEncoding(duration ?? TimeSpan.FromSeconds(12), encodingDirectory, masterFile, variants, []);
+            return new HlsVideoEncoding(duration ?? TimeSpan.FromSeconds(12), encodingDirectory, masterFile, variants, [], [], []);
         }
 
         /// <summary>
@@ -1028,6 +1178,10 @@ namespace Etherna.Sdk.Tools.Video.Services
             return filePath;
         }
 
+        //the name of the directory of a stream, which is of its playlist
+        private static string GetStreamNameHelper(FileBase playlistFile) =>
+            playlistFile.UUri.OriginalUri.Split('/')[^2];
+
         /// <summary>
         /// List the files of a mantaray manifest on the node, by their path
         /// </summary>
@@ -1118,7 +1272,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             ];
 
             var audioRendition = hasSharedAudio ?
-                new HlsAudioRendition(
+                new HlsRendition(
                     await PublishSourceFileHelper(
                         Path.Combine("video", "audio", "playlist.m3u8"),
                         "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:URI=\"init_3.mp4\"\n" +
@@ -1127,7 +1281,10 @@ namespace Etherna.Sdk.Tools.Video.Services
                         await PublishSourceFileHelper(Path.Combine("video", "audio", "init_3.mp4"), "initialization section of the audio"),
                         await PublishSourceFileHelper(Path.Combine("video", "audio", "0.m4s"), "segment 0.m4s of the audio"),
                         await PublishSourceFileHelper(Path.Combine("video", "audio", "1.m4s"), "segment 1.m4s of the audio")
-                    ]) :
+                    ],
+                    HlsRenditionType.Audio,
+                    "audio_0",
+                    null) :
                 null;
 
             List<HlsVideoVariant> variants = [];
@@ -1170,7 +1327,76 @@ namespace Etherna.Sdk.Tools.Video.Services
                     string.Concat(streams.Select(s =>
                         $"#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION={s.Width}x{s.Height},CODECS=\"{s.Codecs}\"{audioGroup}\n{s.Name}/playlist.m3u8\n"))),
                 variants.ToArray(),
-                audioRendition is null ? [] : [audioRendition]),
+                [],
+                audioRendition is null ? [] : [audioRendition],
+                []),
+                asManifest2);
+        }
+
+        /// <summary>
+        /// Publish on the node an Hls video whose master playlist lists a playlist of every kind: the audio of two
+        /// languages, the subtitles, a video stream with its resolution and one that declares nothing, a stream with the
+        /// audio alone that is the audio of the first language, one that declares nothing, and an i-frame stream that
+        /// lists the segment of the first video stream
+        /// </summary>
+        /// <returns>The manifest written, with the references of its files, and the one read back</returns>
+        private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishHlsVideoWithEveryPlaylistHelper(
+            bool asManifest2 = false)
+        {
+            Dictionary<string, (FileBase PlaylistFile, FileBase[] MediaFiles)> streams = [];
+            foreach (var (name, segmentName) in new[]
+                     {
+                         ("720p", "0.ts"), ("360p", "0.ts"), ("en", "0.aac"), ("it", "0.aac"), ("low", "0.aac"), ("subs", "0.vtt")
+                     })
+                streams[name] = (
+                    await PublishSourceFileHelper(
+                        Path.Combine("video", name, "playlist.m3u8"),
+                        $"#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\n{segmentName}\n#EXT-X-ENDLIST\n"),
+                    [await PublishSourceFileHelper(Path.Combine("video", name, segmentName), $"segment of {name}")]);
+
+            var englishAudio = new HlsRendition(streams["en"].PlaylistFile, streams["en"].MediaFiles, HlsRenditionType.Audio, "English", "en");
+            return await PublishEncodingHelper(
+                new HlsVideoEncoding(
+                    TimeSpan.FromSeconds(6),
+                    Path.Combine(directory, "source", "video"),
+                    await PublishSourceFileHelper(
+                        Path.Combine("video", "master.m3u8"),
+                        """
+                        #EXTM3U
+                        #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="en/playlist.m3u8"
+                        #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="Italiano",LANGUAGE="it",URI="it/playlist.m3u8"
+                        #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",URI="subs/playlist.m3u8"
+                        #EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="aac",SUBTITLES="subs"
+                        720p/playlist.m3u8
+                        #EXT-X-STREAM-INF:BANDWIDTH=1000000,AUDIO="aac",SUBTITLES="subs"
+                        360p/playlist.m3u8
+                        #EXT-X-STREAM-INF:BANDWIDTH=77483,CODECS="mp4a.40.2",AUDIO="aac"
+                        en/playlist.m3u8
+                        #EXT-X-STREAM-INF:BANDWIDTH=32000
+                        low/playlist.m3u8
+                        #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=86000,RESOLUTION=1280x720,URI="720p/iframes.m3u8"
+
+                        """),
+                    [
+                        new HlsVideoVariant(streams["720p"].PlaylistFile, streams["720p"].MediaFiles, 720, 1280, "avc1.64001f,mp4a.40.2", englishAudio),
+                        new HlsVideoVariant(streams["360p"].PlaylistFile, streams["360p"].MediaFiles, 360, 640, null, englishAudio)
+                    ],
+                    [
+                        new HlsAudioVariant(streams["en"].PlaylistFile, streams["en"].MediaFiles, "mp4a.40.2"),
+                        new HlsAudioVariant(streams["low"].PlaylistFile, streams["low"].MediaFiles, null)
+                    ],
+                    [
+                        englishAudio,
+                        new HlsRendition(streams["it"].PlaylistFile, streams["it"].MediaFiles, HlsRenditionType.Audio, "Italiano", "it"),
+                        new HlsRendition(streams["subs"].PlaylistFile, streams["subs"].MediaFiles, HlsRenditionType.Subtitles, "English", "en")
+                    ],
+                    [
+                        new HlsIFramePlaylist(
+                            await PublishSourceFileHelper(
+                                Path.Combine("video", "720p", "iframes.m3u8"),
+                                "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-I-FRAMES-ONLY\n#EXTINF:6.0,\n#EXT-X-BYTERANGE:4@0\n0.ts\n#EXT-X-ENDLIST\n"),
+                            streams["720p"].MediaFiles)
+                    ]),
                 asManifest2);
         }
 
@@ -1230,6 +1456,8 @@ namespace Etherna.Sdk.Tools.Video.Services
                         "#EXTM3U\n" + string.Concat(resolutions.Select(r =>
                             $"#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION={r.Width}x{r.Height}\n{r.Height}p/playlist.m3u8\n"))),
                     variants.ToArray(),
+                    [],
+                    [],
                     []);
             }
             else
@@ -1274,7 +1502,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     ["path"] = GetSourcePathHelper(variant.EntryFile),
                     ["size"] = variant.TotalByteSize
                 });
-            foreach (var audioRendition in videoEncoding.AudioRenditions)
+            foreach (var audioRendition in videoEncoding.Renditions.Where(r => r.Type == HlsRenditionType.Audio))
                 sources.Add(new JsonObject
                 {
                     ["type"] = "hls",

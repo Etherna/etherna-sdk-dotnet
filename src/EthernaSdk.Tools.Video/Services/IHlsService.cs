@@ -17,6 +17,7 @@ using Etherna.Sdk.Tools.Video.Models;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -25,14 +26,28 @@ namespace Etherna.Sdk.Tools.Video.Services
     public interface IHlsService
     {
         /// <summary>
-        /// Build the encoding of a master playlist, with the files that its playlists list. Its duration is the one of its
-        /// longest variant
+        /// Build the encoding of a master playlist, with every playlist that it lists and their files: the ones of its
+        /// variant streams, of its renditions and of its i-frame streams. A playlist that more streams list, and a file
+        /// that more playlists list, is read once. The duration of the encoding is the one of its longest video
+        /// variant
         /// </summary>
+        /// <param name="masterFile">The file of the master playlist</param>
+        /// <param name="masterSwarmAddress">The address of the master playlist on Swarm, null when it is not there</param>
+        /// <param name="masterPlaylist">The master playlist</param>
+        /// <param name="streamResolutions">What the reader of their media knows of the streams that declare no
+        /// resolution, and don't tell that they have the audio alone (<see cref="HlsStreamInfo.IsAudioOnly"/>): by the
+        /// uri of the stream, as the master playlist lists it, the resolution of its video, null when it has the audio
+        /// alone. No other stream is looked for there</param>
+        /// <param name="chunkStore">The chunk store of the files on Swarm</param>
+        /// <param name="cancellationToken">The cancellation token</param>
         /// <exception cref="FormatException">A playlist is not valid</exception>
+        /// <exception cref="InvalidOperationException">A stream tells neither its resolution nor that it has the audio
+        /// alone, and <paramref name="streamResolutions"/> has nothing of it. Or no stream has a video</exception>
         Task<HlsVideoEncoding> ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
             FileBase masterFile,
             SwarmAddress? masterSwarmAddress,
             HlsMasterPlaylist masterPlaylist,
+            IReadOnlyDictionary<string, (int Width, int Height)?> streamResolutions,
             IReadOnlyChunkStore chunkStore,
             CancellationToken cancellationToken = default);
 
@@ -47,7 +62,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             int height,
             int width,
             string? codecs,
-            HlsAudioRendition? audioRendition,
+            HlsRendition? audioRendition,
             IReadOnlyChunkStore chunkStore,
             CancellationToken cancellationToken = default);
 

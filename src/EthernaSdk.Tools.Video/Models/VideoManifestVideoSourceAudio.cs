@@ -17,21 +17,21 @@ using System;
 namespace Etherna.Sdk.Tools.Video.Models
 {
     /// <summary>
-    /// An audio rendition of an Hls source, as its master playlist lists it: its playlist and the bytes of its files,
-    /// the weight of a whole listening
+    /// An audio stream of an Hls source, as its master playlist lists it: the playlist of an audio rendition, or of a
+    /// variant stream with the audio alone, and the bytes of its files, the weight of a whole listening
     /// </summary>
-    public class VideoManifestVideoSourceAudioRendition(
+    public class VideoManifestVideoSourceAudio(
         string sourceRelativePath,
         long totalSourceSize)
     {
         // Properties.
         /// <summary>
-        /// The path of the playlist of the rendition, relative to the source directory
+        /// The path of the playlist of the stream, relative to the source directory
         /// </summary>
         public string SourceRelativePath { get; } = sourceRelativePath;
 
         /// <summary>
-        /// The bytes of the files of the rendition: its playlist, its initialization sections and its segments
+        /// The bytes of the files of the stream: its playlist, its initialization sections and its segments
         /// </summary>
         public long TotalSourceSize { get; } = totalSourceSize;
 
@@ -39,7 +39,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         public override bool Equals(object? obj)
         {
             if (ReferenceEquals(this, obj)) return true;
-            if (obj is not VideoManifestVideoSourceAudioRendition other) return false;
+            if (obj is not VideoManifestVideoSourceAudio other) return false;
             return GetType() == other.GetType() &&
                    string.Equals(SourceRelativePath, other.SourceRelativePath, StringComparison.Ordinal) &&
                    TotalSourceSize.Equals(other.TotalSourceSize);
