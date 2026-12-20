@@ -46,7 +46,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2
                 errors.Add(new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has missing sources"));
 
             foreach (var source in Sources ?? [])
-                errors.AddRange(source.GetValidationErrors());
+                errors.AddRange(source?.GetValidationErrors() ??
+                    [new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail source is null")]);
             
             return errors.ToArray();
         }

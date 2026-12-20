@@ -92,9 +92,11 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
                     ValidationErrorType.InvalidVideoSource,
                     "Only an Hls video source has variants and audio renditions"));
             foreach (var variant in Variants ?? [])
-                errors.AddRange(variant.GetValidationErrors());
+                errors.AddRange(variant?.GetValidationErrors() ??
+                    [new ValidationError(ValidationErrorType.InvalidVideoSource, "Video variant is null")]);
             foreach (var audioRendition in Audio ?? [])
-                errors.AddRange(audioRendition.GetValidationErrors());
+                errors.AddRange(audioRendition?.GetValidationErrors() ??
+                    [new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio rendition is null")]);
 
             return errors.ToArray();
         }

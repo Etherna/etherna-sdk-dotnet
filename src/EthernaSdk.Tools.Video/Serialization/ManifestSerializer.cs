@@ -13,9 +13,6 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.Sdk.Tools.Video.Models;
-using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest1;
-using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2;
-using Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3;
 using Etherna.Sdk.Tools.Video.Services;
 using Etherna.SwarmSdk.Models;
 using System;
@@ -24,6 +21,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -36,9 +34,12 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             JsonElement manifestJsonElement)
         {
             // Get manifest.
-            var manifestDto = manifestJsonElement.Deserialize(PublishedManifestJsonSerializerContext.Default.Manifest1Dto);
+            var (manifestDto, manifestErrors) = TryDeserializeDocument(
+                manifestJsonElement,
+                PublishedManifestJsonSerializerContext.Default.Manifest1Dto,
+                "manifest");
             if (manifestDto is null)
-                return (null, [new ValidationError(ValidationErrorType.JsonConvert, "Empty json")]);
+                return (null, manifestErrors);
             
             // Validate manifest.
             var validationErrors = manifestDto.GetValidationErrors();
@@ -108,24 +109,20 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             ArgumentNullException.ThrowIfNull(resourceReader);
             
             // Get preview manifest.
-            var previewManifestDto = previewManifestJsonElement.Deserialize(PublishedManifestJsonSerializerContext.Default.Manifest2PreviewDto);
+            var (previewManifestDto, previewErrors) = TryDeserializeDocument(
+                previewManifestJsonElement,
+                PublishedManifestJsonSerializerContext.Default.Manifest2PreviewDto,
+                "preview manifest");
             if (previewManifestDto is null)
-                return (null, [new ValidationError(ValidationErrorType.JsonConvert, "Empty json preview manifest")]);
+                return (null, previewErrors);
 
             // Get details manifest.
-            Manifest2DetailsDto? detailsManifestDto;
-            var detailsManifestStream = await resourceReader.GetFileStreamAsync(
-                $"{manifestReference}/details",
-                cancellationToken).ConfigureAwait(false);
-            await using (detailsManifestStream.ConfigureAwait(false))
-            {
-                detailsManifestDto = await JsonSerializer.DeserializeAsync(
-                    detailsManifestStream,
-                    PublishedManifestJsonSerializerContext.Default.Manifest2DetailsDto,
-                    cancellationToken).ConfigureAwait(false);
-            }
+            var (detailsManifestDto, detailsErrors) = TryDeserializeDocument(
+                await ReadDocumentAsync($"{manifestReference}/details", resourceReader, cancellationToken).ConfigureAwait(false),
+                PublishedManifestJsonSerializerContext.Default.Manifest2DetailsDto,
+                "details manifest");
             if (detailsManifestDto is null)
-                return (null, [new ValidationError(ValidationErrorType.JsonConvert, "Empty json details manifest")]);
+                return (null, detailsErrors);
             
             // Validate manifests.
             List<ValidationError> errors = [];
@@ -235,24 +232,20 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             ArgumentNullException.ThrowIfNull(resourceReader);
             
             // Get preview manifest.
-            var previewManifestDto = previewManifestJsonElement.Deserialize(PublishedManifestJsonSerializerContext.Default.Manifest3PreviewDto);
+            var (previewManifestDto, previewErrors) = TryDeserializeDocument(
+                previewManifestJsonElement,
+                PublishedManifestJsonSerializerContext.Default.Manifest3PreviewDto,
+                "preview manifest");
             if (previewManifestDto is null)
-                return (null, [new ValidationError(ValidationErrorType.JsonConvert, "Empty json preview manifest")]);
+                return (null, previewErrors);
 
             // Get details manifest.
-            Manifest3DetailsDto? detailsManifestDto;
-            var detailsManifestStream = await resourceReader.GetFileStreamAsync(
-                $"{manifestReference}/details",
-                cancellationToken).ConfigureAwait(false);
-            await using (detailsManifestStream.ConfigureAwait(false))
-            {
-                detailsManifestDto = await JsonSerializer.DeserializeAsync(
-                    detailsManifestStream,
-                    PublishedManifestJsonSerializerContext.Default.Manifest3DetailsDto,
-                    cancellationToken).ConfigureAwait(false);
-            }
+            var (detailsManifestDto, detailsErrors) = TryDeserializeDocument(
+                await ReadDocumentAsync($"{manifestReference}/details", resourceReader, cancellationToken).ConfigureAwait(false),
+                PublishedManifestJsonSerializerContext.Default.Manifest3DetailsDto,
+                "details manifest");
             if (detailsManifestDto is null)
-                return (null, [new ValidationError(ValidationErrorType.JsonConvert, "Empty json details manifest")]);
+                return (null, detailsErrors);
             
             // Validate manifests.
             List<ValidationError> errors = [];
@@ -377,6 +370,33 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                     null));
         }
 
+        // Internal methods.
+        /// <summary>
+        /// Read a json document of a manifest. A document that is not json is given as an undefined element: only a
+        /// read that fails throws
+        /// </summary>
+        internal static async Task<JsonElement> ReadDocumentAsync(
+            SwarmAddress address,
+            SwarmResourceReader resourceReader,
+            CancellationToken cancellationToken)
+        {
+            var stream = await resourceReader.GetFileStreamAsync(address, cancellationToken).ConfigureAwait(false);
+            await using (stream.ConfigureAwait(false))
+            {
+                try
+                {
+                    return await JsonSerializer.DeserializeAsync(
+                        stream,
+                        PublishedManifestJsonSerializerContext.Default.JsonElement,
+                        cancellationToken).ConfigureAwait(false);
+                }
+                catch (JsonException)
+                {
+                    return default;
+                }
+            }
+        }
+
         // Helpers.
         /// <summary>
         /// Build a read manifest with the builder of its schema version, giving what breaks the rules of the version as
@@ -397,6 +417,33 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 //the dates and the duration are converted from the numbers of the document, as milliseconds written in
                 //place of seconds
                 return (null, [new ValidationError(ValidationErrorType.JsonConvert, "A date or the duration is out of range")]);
+            }
+        }
+
+        /// <summary>
+        /// Deserialize a document of a manifest, giving what can't be converted as the validation errors of the read
+        /// </summary>
+        private static (TDto?, ValidationError[]) TryDeserializeDocument<TDto>(
+            JsonElement jsonElement,
+            JsonTypeInfo<TDto> jsonTypeInfo,
+            string documentName)
+            where TDto : class
+        {
+            if (jsonElement.ValueKind != JsonValueKind.Object)
+                return (null, [new ValidationError(ValidationErrorType.JsonConvert, $"The {documentName} is not a json object")]);
+
+            try
+            {
+                return (jsonElement.Deserialize(jsonTypeInfo), []);
+            }
+            catch (ArgumentException)
+            {
+                //the converter of an address refuses a wrong one with the exception of its constructor
+                return (null, [new ValidationError(ValidationErrorType.JsonConvert, $"The {documentName} has an invalid address")]);
+            }
+            catch (JsonException e)
+            {
+                return (null, [new ValidationError(ValidationErrorType.JsonConvert, $"The {documentName} has an invalid value at {e.Path}")]);
             }
         }
     }

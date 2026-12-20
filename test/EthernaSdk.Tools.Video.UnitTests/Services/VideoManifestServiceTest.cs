@@ -576,11 +576,23 @@ namespace Etherna.Sdk.Tools.Video.Services
                             new ValidationError(ValidationErrorType.InvalidVideoSource, "Missing sources")),
                         new(version, (preview, _) => preview["createdAt"] = 1720111542000000, outOfRangeError),
                         new(version, (preview, _) => preview["updatedAt"] = 1720111542000000, outOfRangeError),
-                        new(version, (preview, _) => preview["duration"] = 999999999999999, outOfRangeError)
+                        new(version, (preview, _) => preview["duration"] = 999999999999999, outOfRangeError),
+                        new(version, (preview, _) => preview["ownerAddress"] = "wrong",
+                            new ValidationError(ValidationErrorType.JsonConvert, $"The {(version == 1 ? "manifest" : "preview manifest")} has an invalid address")),
+                        new(version, (preview, _) => preview["title"] = 5,
+                            new ValidationError(ValidationErrorType.JsonConvert, $"The {(version == 1 ? "manifest" : "preview manifest")} has an invalid value at $.title")),
+                        new(version, (_, details) => details["sources"] = new JsonArray((JsonNode?)null),
+                            new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source is null"))
                     ]);
 
-                //a v1 manifest can have no creation date
-                tests.Add(new(1, (preview, _) => preview.Remove("createdAt")));
+                //a v1 manifest can have no creation date, and refers its contents directly
+                tests.AddRange([
+                    new(1, (preview, _) => preview.Remove("createdAt")),
+                    new(1, (_, details) => details["sources"]![0]!["reference"] = null,
+                        new ValidationError(ValidationErrorType.InvalidVideoSource, "Invalid reference")),
+                    new(1, (preview, _) => preview["thumbnail"] = JsonNode.Parse("""{"aspectRatio":1.5,"blurhash":"blurhash","sources":{"720w":null}}"""),
+                        new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has an invalid reference"))
+                ]);
 
                 //rules of v2 and v3
                 foreach (var version in new[] { 2, 3 })
@@ -596,7 +608,13 @@ namespace Etherna.Sdk.Tools.Video.Services
                         new(version, (preview, _) => preview["thumbnail"]!["sources"]![0]!.AsObject().Remove("path"),
                             new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has empty path")),
                         new(version, (preview, _) => preview["thumbnail"]!["sources"]![0]!["type"] = "foo",
-                            new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has unknown type"))
+                            new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has unknown type")),
+                        new(version, (_, details) => details["personalData"] = 5,
+                            new ValidationError(ValidationErrorType.JsonConvert, "The details manifest has an invalid value at $.personalData")),
+                        new(version, (_, details) => details["captions"] = new JsonArray((JsonNode?)null),
+                            new ValidationError(ValidationErrorType.JsonConvert, "Caption is null")),
+                        new(version, (preview, _) => preview["thumbnail"]!["sources"] = new JsonArray((JsonNode?)null),
+                            new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail source is null"))
                     ]);
 
                 //the sources of an Hls video: the one without size is the master playlist of a v2 manifest, and the
@@ -616,6 +634,12 @@ namespace Etherna.Sdk.Tools.Video.Services
                         ]
                         """),
                     new ValidationError(ValidationErrorType.InvalidVideoSource, "More than one Hls video source")));
+                tests.Add(new(
+                    3,
+                    (_, details) => details["sources"] = JsonNode.Parse(
+                        """[{"type":"hls","path":"sources/hls/a.m3u8","size":1,"variants":[null],"audio":[null]}]"""),
+                    new ValidationError(ValidationErrorType.InvalidVideoSource, "Video variant is null"),
+                    new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio rendition is null")));
 
                 return tests.Select(t => new object[] { t });
             }
@@ -897,6 +921,27 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Fact]
+        public async Task ParseManifestThrowsWhenADocumentCantBeReadAsync()
+        {
+            // Setup.
+            var chunkStore = new MemoryChunkStore();
+            var manifest = BuildNewManifestHelper(chunkStore);
+            var (preview, _) = BuildManifestDocumentsHelper(3);
+            AddRootFileToManifestHelper(manifest, "preview", await UploadStringFileHelper(preview.ToJsonString(), chunkStore));
+            AddFileToManifestHelper(manifest, "details", "e44671417466df08d3b67d74a081021ab2bba70224fc0d6e4d00c35d80328c6c"); //never uploaded
+            var rootHash = (await manifest.GetReferenceAsync(new Hasher(), TestContext.Current.CancellationToken)).Hash;
+            VideoManifestService videoManifestService = new(new ChunkService());
+
+            // Action.
+            //the content could be read later: it says nothing about the manifest
+            await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+                videoManifestService.GetPublishedVideoManifestAsync(
+                    rootHash,
+                    chunkStore,
+                    TestContext.Current.CancellationToken));
+        }
+
+        [Fact]
         public async Task ParseManifestV1WithThumbnailAddressIsInvalidAsync()
         {
             // Setup.
@@ -978,6 +1023,41 @@ namespace Etherna.Sdk.Tools.Video.Services
             // Assert.
             Assert.Equal(test.ExpectedErrors, publishedManifest.ValidationErrors);
             Assert.Equal(test.ExpectedErrors.Any(), publishedManifest.Manifest is null);
+        }
+
+        [Theory]
+        [InlineData("not json", null, "The manifest is not a json object")]
+        [InlineData("[]", null, "The manifest is not a json object")]
+        [InlineData("""{"v":"\ud800"}""", null, "Invalid manifest version: ")]
+        [InlineData("""{"v":"2.1"}""", "not json", "The details manifest is not a json object")]
+        [InlineData("""{"v":"2.1"}""", "[]", "The details manifest is not a json object")]
+        [InlineData("""{"v":"3.0"}""", "not json", "The details manifest is not a json object")]
+        [InlineData("""{"v":"3.0"}""", "[]", "The details manifest is not a json object")]
+        public async Task ParseManifestWithAMalformedDocumentIsInvalidAsync(
+            string preview,
+            string? details,
+            string expectedErrorMessage)
+        {
+            // Setup.
+            var chunkStore = new MemoryChunkStore();
+            var manifest = BuildNewManifestHelper(chunkStore);
+            AddRootFileToManifestHelper(manifest, "preview", await UploadStringFileHelper(preview, chunkStore));
+            if (details is not null)
+                AddFileToManifestHelper(manifest, "details", await UploadStringFileHelper(details, chunkStore));
+            var rootHash = (await manifest.GetReferenceAsync(new Hasher(), TestContext.Current.CancellationToken)).Hash;
+            VideoManifestService videoManifestService = new(new ChunkService());
+
+            // Action.
+            var publishedManifest = await videoManifestService.GetPublishedVideoManifestAsync(
+                rootHash,
+                chunkStore,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            Assert.Null(publishedManifest.Manifest);
+            Assert.Equal(
+                [(ValidationErrorType.JsonConvert, expectedErrorMessage)],
+                publishedManifest.ValidationErrors.Select(e => (e.ErrorType, e.ErrorMessage)));
         }
 
         [Theory, MemberData(nameof(ParseManifestTests))]

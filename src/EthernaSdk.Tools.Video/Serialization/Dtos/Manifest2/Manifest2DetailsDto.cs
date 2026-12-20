@@ -55,10 +55,12 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest2
             var errors = new List<ValidationError>();
 
             foreach (var caption in Captions ?? [])
-                errors.AddRange(caption.GetValidationErrors());
+                errors.AddRange(caption?.GetValidationErrors() ??
+                    [new ValidationError(ValidationErrorType.JsonConvert, "Caption is null")]);
             
             foreach (var source in Sources ?? [])
-                errors.AddRange(source.GetValidationErrors());
+                errors.AddRange(source?.GetValidationErrors() ??
+                    [new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source is null")]);
             
             return errors.ToArray();
         }
