@@ -436,11 +436,6 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             {
                 return (jsonElement.Deserialize(jsonTypeInfo), []);
             }
-            catch (ArgumentException)
-            {
-                //the converter of an address refuses a wrong one with the exception of its constructor
-                return (null, [new ValidationError(ValidationErrorType.JsonConvert, $"The {documentName} has an invalid address")]);
-            }
             catch (JsonException e)
             {
                 return (null, [new ValidationError(ValidationErrorType.JsonConvert, $"The {documentName} has an invalid value at {e.Path}")]);
