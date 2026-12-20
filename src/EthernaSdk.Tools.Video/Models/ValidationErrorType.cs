@@ -30,6 +30,13 @@ namespace Etherna.Sdk.Tools.Video.Models
         MissingOriginalQuality,
         MissingTitle,
         Unknown,
+
+        /// <summary>
+        /// The content of the manifest can't be retrieved from Swarm. It is for the consumers that give up on reading a
+        /// manifest: the SDK never reports it, a read that fails throws
+        /// </summary>
+        UnreachableContent,
+
         UnsupportedManifestVersion,
     }
 }
