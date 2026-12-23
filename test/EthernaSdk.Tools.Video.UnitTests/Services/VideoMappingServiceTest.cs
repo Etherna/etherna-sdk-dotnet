@@ -632,18 +632,22 @@ namespace Etherna.Sdk.Tools.Video.Services
                 source.TotalSourceSize);
 
             //it tells the variants of the video, and the playlists with the audio alone, each once: the ones of the
-            //audio renditions, and then the ones of the streams with the audio alone
+            //audio renditions, and then the ones of the streams with the audio alone. The master playlist declares
+            //the codecs of a stream, and not the ones of a rendition: the english audio, a rendition that a stream
+            //with the audio alone lists too, has the ones of that stream
             Assert.Equal(
                 [
                     (new SwarmUri("sources/hls/720p/playlist.m3u8", UriKind.Relative), "720p", "avc1.64001f,mp4a.40.2"),
                     (new SwarmUri("sources/hls/360p/playlist.m3u8", UriKind.Relative), "360p", null)
                 ],
                 source.Variants.Select(v => (v.Uri, v.Variant.Quality, v.Variant.Codecs)));
+            (string Name, string? Codecs)[] expectedAudioStreams = [("en", "mp4a.40.2"), ("it", null), ("low", null)];
             Assert.Equal(
-                new[] { "en", "it", "low" }.Select(name => (
-                    new SwarmUri($"sources/hls/{name}/playlist.m3u8", UriKind.Relative),
-                    encodingDirectory.GetDirectories(name).Single().GetFiles().Sum(f => f.Length))),
-                source.AudioStreams.Select(a => (a.Uri, a.AudioStream.TotalSourceSize)));
+                expectedAudioStreams.Select(stream => (
+                    new SwarmUri($"sources/hls/{stream.Name}/playlist.m3u8", UriKind.Relative),
+                    stream.Codecs,
+                    encodingDirectory.GetDirectories(stream.Name).Single().GetFiles().Sum(f => f.Length))),
+                source.AudioStreams.Select(a => (a.Uri, a.AudioStream.Codecs, a.AudioStream.TotalSourceSize)));
 
             //every playlist, also the ones that the manifest doesn't tell, and then every file they list, are its
             //additional files, each once and with its content type

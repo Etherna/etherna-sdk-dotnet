@@ -27,8 +27,10 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
         // Constructors.
         public Manifest3VideoSourceAudioDto(
             SwarmUri path,
+            string? codecs,
             long size)
         {
+            Codecs = codecs;
             Path = path.ToString();
             Size = size;
         }
@@ -38,6 +40,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
 
         // Properties.
         public string Path { get; set; }
+        public string? Codecs { get; set; }
         public long Size { get; set; }
 
         [JsonExtensionData]
@@ -52,6 +55,10 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
             if (Path is null ||
                 SwarmUri.FromString(Path) is { UriKind: UriKind.Relative, HasPath: false })
                 errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio stream has empty path"));
+
+            if (Codecs is not null &&
+                string.IsNullOrWhiteSpace(Codecs))
+                errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio stream has empty codecs"));
 
             return errors.ToArray();
         }

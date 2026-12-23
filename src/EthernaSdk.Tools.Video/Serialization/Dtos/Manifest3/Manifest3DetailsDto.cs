@@ -30,7 +30,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
         // Constructors.
         public Manifest3DetailsDto(
             string description,
-            float aspectRatio,
+            float? aspectRatio,
             string? personalData,
             IEnumerable<Manifest3CaptionSourceDto> captions,
             IEnumerable<Manifest3VideoSourceDto> sources)
@@ -48,7 +48,11 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
         // Properties.
         //from v3.0
         public string Description { get; set; }
-        public float AspectRatio { get; set; }
+
+        /// <summary>
+        /// The aspect ratio of the video. A content of audio alone has none, and leaves it out
+        /// </summary>
+        public float? AspectRatio { get; set; }
         public string? PersonalData { get; set; }
         public IEnumerable<Manifest3VideoSourceDto> Sources { get; set; }
         public IEnumerable<Manifest3CaptionSourceDto>? Captions { get; set; }

@@ -28,6 +28,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         MissingDuration,
         MissingManifestCreationTime,
         MissingOriginalQuality,
+        MissingThumbnail,
         MissingTitle,
         Unknown,
 

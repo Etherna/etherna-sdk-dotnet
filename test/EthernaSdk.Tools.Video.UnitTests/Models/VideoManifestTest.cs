@@ -55,6 +55,15 @@ namespace Etherna.Sdk.Tools.Video.Models
                     [],
                     [],
                     SwarmReference.PlainZero);
+                var audioOnlySource = new VideoManifestVideoSource(
+                    "master.m3u8",
+                    VideoType.Hls,
+                    null,
+                    1234,
+                    [],
+                    [new("audio/playlist.m3u8", "mp4a.40.2", 1234)],
+                    [],
+                    SwarmReference.PlainZero);
                 var tests = new List<RefusedManifestTestElement>
                 {
                     //texts
@@ -69,8 +78,13 @@ namespace Etherna.Sdk.Tools.Video.Models
                     new(() => BuildManifestWithValues(personalData: new string('p', VideoManifest.PersonalDataMaxLength + 1)),
                         new ValidationError(ValidationErrorType.InvalidPersonalData, "Personal data is too long: 201 characters, the limit is 200")),
 
-                    //other values. The duration and the creation date are declared in seconds
+                    //other values. The duration and the creation date are declared in seconds. The aspect ratio is
+                    //the one of the video, which a content of audio alone doesn't have
                     new(() => BuildManifestWithValues(aspectRatio: 0),
+                        new ValidationError(ValidationErrorType.InvalidAspectRatio)),
+                    new(() => BuildManifestWithValues(aspectRatio: null),
+                        new ValidationError(ValidationErrorType.InvalidAspectRatio)),
+                    new(() => BuildManifestWithValues(aspectRatio: 1.5f, videoSources: [audioOnlySource]),
                         new ValidationError(ValidationErrorType.InvalidAspectRatio)),
                     new(() => BuildManifestWithValues(createdAt: DateTimeOffset.UnixEpoch.AddMilliseconds(999)),
                         new ValidationError(ValidationErrorType.MissingManifestCreationTime)),
@@ -83,7 +97,9 @@ namespace Etherna.Sdk.Tools.Video.Models
                     new(() => BuildManifestWithValues(videoSources: [hlsSource, hlsSource]),
                         new ValidationError(ValidationErrorType.InvalidVideoSource, "More than one Hls video source")),
                     new(() => BuildManifestWithValues(videoSources: [new VideoManifestVideoSource("master.m3u8", VideoType.Hls, null, 1234, [], [], [], SwarmReference.PlainZero)]),
-                        new ValidationError(ValidationErrorType.InvalidVideoSource, "Hls video source has no variants")),
+                        new ValidationError(ValidationErrorType.InvalidVideoSource, "Hls video source has neither variants nor audio streams")),
+                    new(() => BuildManifestWithValues(hasThumbnail: false),
+                        new ValidationError(ValidationErrorType.MissingThumbnail)),
                     new(() => BuildManifestWithValues(thumbnail: new VideoManifestImage(1.5f, "blurhash", [])),
                         new ValidationError(ValidationErrorType.InvalidThumbnailSource, "Thumbnail has missing sources")),
 
@@ -128,7 +144,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                                         new("720p/playlist.m3u8", "720p", "av01.0.05M.08,mp4a.40.2", 30000),
                                         new("360p/playlist.m3u8", "360p", null, 12000)
                                     ],
-                                    audioStreams: [new("audio/playlist.m3u8", 3000)],
+                                    audioStreams: [new("audio/playlist.m3u8", null, 3000)],
                                     additionalFiles:
                                     [
                                         new("720p/playlist.m3u8", SwarmReference.PlainZero, true),
@@ -198,7 +214,49 @@ namespace Etherna.Sdk.Tools.Video.Models
                         //the preview of a video not marked leaves the marker out
                         """{"v":"3.0","title":"I\u0027m a title","createdAt":1720111542,"ownerAddress":"0x7cd4878E21D9Ce3da6611Ae27A1b73827AF81374","duration":42,"thumbnail":{"aspectRatio":1.7777778,"blurhash":"UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay","sources":[{"width":720,"type":"png","path":"thumb/720.png"}]}}""",
                         //an Mp4 source has no variants and no audio streams
-                        """{"description":"My description","aspectRatio":1.7777778,"sources":[{"type":"mp4","quality":"720p","path":"sources/mp4/720p.mp4","size":1234}],"captions":[]}""")
+                        """{"description":"My description","aspectRatio":1.7777778,"sources":[{"type":"mp4","quality":"720p","path":"sources/mp4/720p.mp4","size":1234}],"captions":[]}"""),
+                    new(VideoManifest.BuildManifestV3(
+                            aspectRatio: null,
+                            createdAt: new DateTimeOffset(2024, 07, 04, 16, 45, 42, TimeSpan.Zero),
+                            description: "My description",
+                            duration: TimeSpan.FromSeconds(42),
+                            isNsfw: false,
+                            title: "I'm a title",
+                            ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
+                            personalData: null,
+                            videoSources:
+                            [
+                                new VideoManifestVideoSource(
+                                    sourceRelativePath: "master.m3u8",
+                                    videoType: VideoType.Hls,
+                                    quality: null,
+                                    totalSourceSize: 9500,
+                                    variants: [],
+                                    audioStreams:
+                                    [
+                                        new("aac/playlist.m3u8", "mp4a.40.2", 3000),
+                                        new("flac/playlist.m3u8", "flac", 6000),
+                                        new("it/playlist.m3u8", null, 500)
+                                    ],
+                                    additionalFiles: [],
+                                    directContentReference: SwarmReference.PlainZero)
+                            ],
+                            thumbnail: new VideoManifestImage(
+                                aspectRatio: 1,
+                                "UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay",
+                                [
+                                    new VideoManifestImageSource(
+                                        fileName: "720.png",
+                                        imageType: ImageType.Png,
+                                        width: 720,
+                                        directContentReference: SwarmReference.PlainZero)
+                                ]),
+                            captionSources: []),
+                        //the preview of a content of audio alone tells it
+                        """{"v":"3.0","title":"I\u0027m a title","createdAt":1720111542,"ownerAddress":"0x7cd4878E21D9Ce3da6611Ae27A1b73827AF81374","duration":42,"thumbnail":{"aspectRatio":1,"blurhash":"UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay","sources":[{"width":720,"type":"png","path":"thumb/720.png"}]},"audioOnly":true}""",
+                        //its details have no aspect ratio, and its Hls source lists no variants: its audio streams, each
+                        //with its codecs when the master playlist declares them
+                        """{"description":"My description","sources":[{"type":"hls","path":"sources/hls/master.m3u8","size":9500,"variants":[],"audio":[{"path":"sources/hls/aac/playlist.m3u8","codecs":"mp4a.40.2","size":3000},{"path":"sources/hls/flac/playlist.m3u8","codecs":"flac","size":6000},{"path":"sources/hls/it/playlist.m3u8","size":500}]}],"captions":[]}""")
                 };
 
                 return tests.Select(t => new object[] { t });
@@ -206,6 +264,41 @@ namespace Etherna.Sdk.Tools.Video.Models
         }
         
         // Tests.
+        [Theory]
+        [InlineData(true, false, false, true)] //an Hls source with audio streams and no variants
+        [InlineData(true, true, false, false)] //its variants are a video
+        [InlineData(false, false, true, false)] //an Mp4 source is a video
+        [InlineData(true, false, true, false)] //a source with a video is enough
+        public void BuildManifestV3_GivesAContentOfAudioAloneWhenNoSourceHasAVideo(
+            bool hasHlsSource,
+            bool hasVariants,
+            bool hasMp4Source,
+            bool expectedIsAudioOnly)
+        {
+            // Setup.
+            List<VideoManifestVideoSource> videoSources = [];
+            if (hasHlsSource)
+                videoSources.Add(new VideoManifestVideoSource(
+                    "master.m3u8",
+                    VideoType.Hls,
+                    null,
+                    1234,
+                    hasVariants ? [new("720p/playlist.m3u8", "720p", null, 1000)] : [],
+                    [new("audio/playlist.m3u8", "mp4a.40.2", 234)],
+                    [],
+                    SwarmReference.PlainZero));
+            if (hasMp4Source)
+                videoSources.Add(new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], [], [], SwarmReference.PlainZero));
+
+            // Action.
+            var manifest = BuildManifestWithValues(
+                aspectRatio: expectedIsAudioOnly ? null : 1.5f,
+                videoSources: videoSources.ToArray());
+
+            // Assert.
+            Assert.Equal(expectedIsAudioOnly, manifest.IsAudioOnly);
+        }
+
         [Theory, MemberData(nameof(RefusedManifestTests))]
         public void BuildManifestV3_RefusesTheValuesItsReadersRefuse(RefusedManifestTestElement test)
         {
@@ -272,7 +365,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                         quality: null,
                         totalSourceSize: 45678,
                         variants: [new("720p/playlist.m3u8", "720p", "av01.0.05M.08,mp4a.40.2", 40000)],
-                        audioStreams: [new("audio/playlist.m3u8", 5000)],
+                        audioStreams: [new("audio/playlist.m3u8", null, 5000)],
                         additionalFiles: [new("720p/0.ts", SwarmReference.PlainZero, false)],
                         directContentReference: SwarmReference.PlainZero)
                 ],
@@ -287,10 +380,11 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// Build a valid manifest of an Mp4 video, but for the given values
         /// </summary>
         private static VideoManifest BuildManifestWithValues(
-            float aspectRatio = 1.5f,
+            float? aspectRatio = 1.5f,
             DateTimeOffset? createdAt = null,
             string description = "My description",
             TimeSpan? duration = null,
+            bool hasThumbnail = true,
             string? personalData = null,
             VideoManifestImage? thumbnail = null,
             string title = "I'm a title",
@@ -306,7 +400,12 @@ namespace Etherna.Sdk.Tools.Video.Models
                 personalData: personalData,
                 videoSources: videoSources ??
                     [new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], [], [], SwarmReference.PlainZero)],
-                thumbnail: thumbnail,
+                thumbnail: hasThumbnail ?
+                    thumbnail ?? new VideoManifestImage(
+                        1.5f,
+                        "blurhash",
+                        [new VideoManifestImageSource("720.png", ImageType.Png, 720, SwarmReference.PlainZero)]) :
+                    null!,
                 captionSources: []);
     }
 }

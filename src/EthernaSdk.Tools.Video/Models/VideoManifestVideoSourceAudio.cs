@@ -18,13 +18,21 @@ namespace Etherna.Sdk.Tools.Video.Models
 {
     /// <summary>
     /// An audio stream of an Hls source, as its master playlist lists it: the playlist of an audio rendition, or of a
-    /// variant stream with the audio alone, and the bytes of its files, the weight of a whole listening
+    /// variant stream with the audio alone, its codecs and the bytes of its files, the weight of a whole listening
     /// </summary>
     public class VideoManifestVideoSourceAudio(
         string sourceRelativePath,
+        string? codecs,
         long totalSourceSize)
     {
         // Properties.
+        /// <summary>
+        /// The codecs of the stream, as the master playlist declares them for a variant stream, null when it declares
+        /// none: it never does for a rendition. They tell apart the encodings of a content, as its lossy and its
+        /// lossless one
+        /// </summary>
+        public string? Codecs { get; } = codecs;
+
         /// <summary>
         /// The path of the playlist of the stream, relative to the source directory
         /// </summary>
@@ -41,11 +49,18 @@ namespace Etherna.Sdk.Tools.Video.Models
             if (ReferenceEquals(this, obj)) return true;
             if (obj is not VideoManifestVideoSourceAudio other) return false;
             return GetType() == other.GetType() &&
+                   string.Equals(Codecs, other.Codecs, StringComparison.Ordinal) &&
                    string.Equals(SourceRelativePath, other.SourceRelativePath, StringComparison.Ordinal) &&
                    TotalSourceSize.Equals(other.TotalSourceSize);
         }
 
-        public override int GetHashCode() =>
-            HashCode.Combine(string.GetHashCode(SourceRelativePath, StringComparison.Ordinal), TotalSourceSize);
+        public override int GetHashCode()
+        {
+            var hashCode = new HashCode();
+            hashCode.Add(Codecs, StringComparer.Ordinal);
+            hashCode.Add(SourceRelativePath, StringComparer.Ordinal);
+            hashCode.Add(TotalSourceSize);
+            return hashCode.ToHashCode();
+        }
     }
 }

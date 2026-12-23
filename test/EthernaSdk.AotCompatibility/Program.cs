@@ -203,7 +203,7 @@ namespace Etherna.Sdk.AotCompatibility
                             null,
                             1234,
                             [new VideoManifestVideoSourceVariant("720p/playlist.m3u8", "720p", "avc1.64001f,mp4a.40.2", 1000)],
-                            [new VideoManifestVideoSourceAudio("audio/playlist.m3u8", 200)],
+                            [new VideoManifestVideoSourceAudio("audio/playlist.m3u8", "mp4a.40.2", 200)],
                             [],
                             contentReference),
                         new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], [], [], contentReference)

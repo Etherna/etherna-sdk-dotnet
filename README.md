@@ -408,6 +408,10 @@ a player knows what a whole view weighs at each quality, and the details carry n
 A video its author marks as not safe for work (`IsNsfw`) is marked in the preview of its manifest, the
 file the listings of an index and of a client are made of, so that they can leave it out by default
 without reading any other file. A manifest of an earlier version is not marked.
+A content with the audio alone, as a song or a recorded talk, is the HLS source of a video without its
+variants: it lists its audio streams, each with its codecs when the master playlist declares them, its
+details have no aspect ratio, and its preview tells it too (`IsAudioOnly`). Every 3.0 manifest has a
+thumbnail, a content of audio alone too.
 Given the postage stamper of the upload, whose issuer counts the chunks in the buckets of the batch,
 and a compaction level, it places those chunks in the emptier buckets of the batch, so that the batch
 needs less depth. The calls sharing a stamper count once a chunk they repeat.
