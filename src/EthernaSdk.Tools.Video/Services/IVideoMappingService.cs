@@ -32,7 +32,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// they are read through the file provider, and each one gets its reference, so that publishing the video
         /// again writes none of them. The master playlist of an Hls encoding (the only Hls source of a 3.0 manifest,
         /// the only one of size 0 in a 2.x one) leads to its streams and its audio renditions, and each of them to its
-        /// segments. The thumbnails take their data from the manifest: no image is decoded.
+        /// segments. The thumbnails take their data from the manifest: no image is decoded. The manifest of a content
+        /// with the audio alone gives a video whose encoding has no video variant.
         /// </summary>
         /// <param name="publishedManifest">The published manifest, of schema version 2 or 3</param>
         /// <param name="chunkStore">The chunk store resolving the references of the files</param>
@@ -52,7 +53,8 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// with its reference. The manifest declares the entry points of the video, the master playlist alone for an
         /// Hls encoding, with the variants and the audio renditions it lists and the bytes of their files, and carries
         /// the other files too (the playlists and the segments of its streams and of its audio renditions) for the
-        /// mantaray manifest, which lists them all.
+        /// mantaray manifest, which lists them all. A video with the audio alone gives a manifest with no aspect ratio,
+        /// whose Hls source lists its audio streams and no variants.
         /// </summary>
         /// <param name="video">The video</param>
         /// <param name="ownerEthAddress">The address of the owner of the video</param>
