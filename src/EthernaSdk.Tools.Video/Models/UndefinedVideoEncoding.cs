@@ -25,5 +25,9 @@ namespace Etherna.Sdk.Tools.Video.Models
         TimeSpan duration,
         string? encodingDirectoryPath,
         SingleFileVideoVariant[] variants)
-        : VideoEncodingBase(duration, encodingDirectoryPath, variants.Cast<VideoVariantBase>().ToArray());
+        : VideoEncodingBase(
+            duration,
+            encodingDirectoryPath,
+            variants.Cast<VideoVariantBase>().ToArray(),
+            hasAudioVariants: false);
 }

@@ -19,6 +19,10 @@ using System.Linq;
 
 namespace Etherna.Sdk.Tools.Video.Models
 {
+    /// <summary>
+    /// An HLS encoding: its master playlist, and the streams that it lists. With no video variant it is the one of a
+    /// content with the audio alone, which plays its variants with the audio alone
+    /// </summary>
     public class HlsVideoEncoding : VideoEncodingBase
     {
         // Constructor.
@@ -30,7 +34,11 @@ namespace Etherna.Sdk.Tools.Video.Models
             HlsAudioVariant[] audioVariants,
             HlsRendition[] renditions,
             HlsIFramePlaylist[] iFramePlaylists)
-            : base(duration, encodingDirectoryPath, variants.Cast<VideoVariantBase>().ToArray())
+            : base(
+                duration,
+                encodingDirectoryPath,
+                variants.Cast<VideoVariantBase>().ToArray(),
+                audioVariants is { Length: > 0 })
         {
             ArgumentNullException.ThrowIfNull(audioVariants);
             ArgumentNullException.ThrowIfNull(iFramePlaylists);
@@ -62,7 +70,9 @@ namespace Etherna.Sdk.Tools.Video.Models
 
         // Properties.
         /// <summary>
-        /// The variants with the audio alone: the variant streams of the master playlist without a video
+        /// The variants with the audio alone: the variant streams of the master playlist without a video. They are
+        /// all that an encoding with no video variant plays, as the encodings of a content at more bitrates or with
+        /// more codecs
         /// </summary>
         public IReadOnlyCollection<HlsAudioVariant> AudioVariants { get; }
 

@@ -26,10 +26,31 @@ namespace Etherna.Sdk.Tools.Video.Services
     public interface IHlsService
     {
         /// <summary>
+        /// Build a variant with the audio alone from its playlist alone, with the files that it lists. What only a
+        /// master playlist tells of it is given by the caller. It is not an encoding: a content is published with the
+        /// master playlist that lists it, which who knows the bitrate and the codecs of its media writes
+        /// </summary>
+        /// <param name="streamPlaylistFile">The file of the playlist</param>
+        /// <param name="streamPlaylistSwarmAddress">The address of the playlist on Swarm, null when it is not there</param>
+        /// <param name="streamPlaylist">The playlist</param>
+        /// <param name="codecs">The codecs of the audio, as a master playlist declares them, null when not known</param>
+        /// <param name="chunkStore">The chunk store of the files on Swarm</param>
+        /// <param name="cancellationToken">The cancellation token</param>
+        /// <exception cref="InvalidOperationException">The playlist lists no segment</exception>
+        Task<HlsAudioVariant> ParseAudioVariantFromHlsStreamPlaylistFileAsync(
+            FileBase streamPlaylistFile,
+            SwarmAddress? streamPlaylistSwarmAddress,
+            HlsMediaPlaylist streamPlaylist,
+            string? codecs,
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Build the encoding of a master playlist, with every playlist that it lists and their files: the ones of its
         /// variant streams, of its renditions and of its i-frame streams. A playlist that more streams list, and a file
         /// that more playlists list, is read once. The duration of the encoding is the one of its longest video
-        /// variant
+        /// variant. A master playlist whose streams have all the audio alone gives the encoding of a content with the
+        /// audio alone, which has no video variant and lasts as its longest variant with the audio alone
         /// </summary>
         /// <param name="masterFile">The file of the master playlist</param>
         /// <param name="masterSwarmAddress">The address of the master playlist on Swarm, null when it is not there</param>
@@ -42,7 +63,7 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// <param name="cancellationToken">The cancellation token</param>
         /// <exception cref="FormatException">A playlist is not valid</exception>
         /// <exception cref="InvalidOperationException">A stream tells neither its resolution nor that it has the audio
-        /// alone, and <paramref name="streamResolutions"/> has nothing of it. Or no stream has a video</exception>
+        /// alone, and <paramref name="streamResolutions"/> has nothing of it</exception>
         Task<HlsVideoEncoding> ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
             FileBase masterFile,
             SwarmAddress? masterSwarmAddress,

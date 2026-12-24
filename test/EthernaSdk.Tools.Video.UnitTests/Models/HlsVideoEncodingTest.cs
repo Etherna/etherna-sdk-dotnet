@@ -80,6 +80,59 @@ namespace Etherna.Sdk.Tools.Video.Models
             //each stream has its own size, with the files that another one lists too
             Assert.Equal([1020L, 1020L], encoding.Variants.Select(v => v.TotalByteSize));
             Assert.Equal(1005, Assert.Single(encoding.IFramePlaylists).TotalByteSize);
+
+            //it is the encoding of a video, whose best variant is one of its video variants
+            Assert.False(encoding.IsAudioOnly);
+            Assert.NotNull(encoding.BestVariant);
+        }
+
+        [Fact]
+        public void HasTheAudioAloneWithoutVideoVariants()
+        {
+            // Setup.
+            //the audio of a content in two encodings, the first of which is the audio rendition of the master playlist
+            //too
+            var audioRendition = BuildRenditionHelper("aac", HlsRenditionType.Audio);
+            HlsAudioVariant[] audioVariants =
+            [
+                new(audioRendition.PlaylistFile, [.. audioRendition.MediaFiles], "mp4a.40.2"),
+                new(BuildFileHelper("flac.m3u8", 20), [BuildFileHelper("flac.m4s", 1000)], "flac")
+            ];
+
+            // Action.
+            var encoding = new HlsVideoEncoding(
+                TimeSpan.FromSeconds(12),
+                null,
+                BuildFileHelper("master.m3u8", 30),
+                [],
+                audioVariants,
+                [audioRendition],
+                []);
+
+            // Assert.
+            Assert.True(encoding.IsAudioOnly);
+            Assert.Null(encoding.BestVariant);
+            Assert.Equal(["aac.m3u8", "flac.m3u8"], encoding.PlaylistFiles.Select(f => f.FileName));
+            Assert.Equal(["aac.ts", "flac.m4s"], encoding.MediaFiles.Select(f => f.FileName));
+            Assert.Equal(30 + (10 + 20) + (10 + 1000), encoding.TotalByteSize);
+        }
+
+        [Fact]
+        public void RefusesNeitherVideoNorAudioVariants()
+        {
+            // Setup.
+            //an audio rendition is an alternative to the audio of a stream: with no stream, the encoding plays nothing
+            var audioRendition = BuildRenditionHelper("audio", HlsRenditionType.Audio);
+
+            // Assert.
+            Assert.Throws<ArgumentException>(() => new HlsVideoEncoding(
+                TimeSpan.FromSeconds(12),
+                null,
+                BuildFileHelper("master.m3u8"),
+                [],
+                [],
+                [audioRendition],
+                []));
         }
 
         // Helpers.
