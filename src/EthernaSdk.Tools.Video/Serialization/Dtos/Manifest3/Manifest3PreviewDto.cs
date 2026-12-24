@@ -35,8 +35,10 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
             EthAddress ownerEthAddress,
             long duration,
             Manifest3ThumbnailDto? thumbnail,
+            bool audioOnly,
             bool nsfw)
         {
+            AudioOnly = audioOnly;
             Title = title;
             CreatedAt = createdAt;
             UpdatedAt = updatedAt;
@@ -57,6 +59,13 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
         public EthAddress OwnerAddress { get; set; }
         public long Duration { get; set; }
         public Manifest3ThumbnailDto? Thumbnail { get; set; }
+
+        /// <summary>
+        /// Whether the content has the audio alone: no source of its details has a video. It is written only when
+        /// true, so that a listing, which is made of previews, tells it without reading the details
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool AudioOnly { get; set; }
 
         /// <summary>
         /// Whether the author marked the video as not safe for work. It is written only when true: a manifest

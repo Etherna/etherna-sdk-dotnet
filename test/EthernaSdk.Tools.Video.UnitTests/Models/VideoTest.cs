@@ -35,6 +35,29 @@ namespace Etherna.Sdk.Tools.Video.Models
 
         // Tests.
         [Fact]
+        public async Task AspectRatio_IsNullForAContentWithTheAudioAlone()
+        {
+            // Setup.
+            var thumbnail = await BuildThumbnailFileHelper("cover.jpg", 480, 480);
+            var videoEncoding = new HlsVideoEncoding(
+                TimeSpan.FromSeconds(12),
+                directory,
+                await BuildFileHelper("master.m3u8"),
+                [],
+                [new HlsAudioVariant(await BuildFileHelper("audio.m3u8"), [await BuildFileHelper("audio.m4s")], "mp4a.40.2")],
+                [],
+                []);
+
+            // Action.
+            var video = new Video("Title", "Description", false, [], [thumbnail], videoEncoding);
+
+            // Assert.
+            //the aspect ratio is the one of the video, which the content doesn't have
+            Assert.True(video.IsAudioOnly);
+            Assert.Null(video.AspectRatio);
+        }
+
+        [Fact]
         public async Task AspectRatio_IsTheOneOfTheWidestVariant()
         {
             // Setup.
@@ -45,6 +68,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             var video = new Video("Title", "Description", false, [], [thumbnail], videoEncoding);
 
             // Assert.
+            Assert.False(video.IsAudioOnly);
             Assert.Equal(1280f / 720, video.AspectRatio);
         }
 
@@ -138,16 +162,16 @@ namespace Etherna.Sdk.Tools.Video.Models
         }
 
         // Helpers.
+        private async Task<FileBase> BuildFileHelper(string fileName) =>
+            await uFileProvider.BuildLocalFileAsync(await CreateFileHelper(fileName));
+
         private async Task<Mp4VideoEncoding> BuildMp4VideoEncodingHelper(
             IEnumerable<(int Height, int Width)> resolutions,
             TimeSpan? duration = null)
         {
             List<SingleFileVideoVariant> variants = [];
             foreach (var (height, width) in resolutions)
-                variants.Add(new SingleFileVideoVariant(
-                    await uFileProvider.BuildLocalFileAsync(await CreateFileHelper($"{height}.mp4")),
-                    height,
-                    width));
+                variants.Add(new SingleFileVideoVariant(await BuildFileHelper($"{height}.mp4"), height, width));
 
             return new Mp4VideoEncoding(duration ?? TimeSpan.FromSeconds(12), directory, variants.ToArray());
         }

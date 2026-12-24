@@ -26,9 +26,10 @@ using System.Text.Json;
 namespace Etherna.Sdk.Tools.Video.Models
 {
     /// <summary>
-    /// The metadata of a published video, as a manifest declares them. Each schema version of the manifest has its own
-    /// builder, the only way to get an instance: it verifies the values with the rules of its version, the limits of the
-    /// texts included. A new manifest is built with the one of the last version, which is the version the SDK writes
+    /// The metadata of a published video, or of a content with the audio alone, as a manifest declares them. Each
+    /// schema version of the manifest has its own builder, the only way to get an instance: it verifies the values
+    /// with the rules of its version, the limits of the texts included. A new manifest is built with the one of the
+    /// last version, which is the version the SDK writes
     /// </summary>
     [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase")]
     public sealed class VideoManifest
@@ -54,10 +55,11 @@ namespace Etherna.Sdk.Tools.Video.Models
 
         // Constructor.
         private VideoManifest(
-            float aspectRatio,
+            float? aspectRatio,
             DateTimeOffset createdAt,
             string description,
             TimeSpan duration,
+            bool isAudioOnly,
             bool isNsfw,
             string title,
             EthAddress ownerEthAddress,
@@ -77,6 +79,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             CreatedAt = createdAt;
             Description = description;
             Duration = duration;
+            IsAudioOnly = isAudioOnly;
             IsNsfw = isNsfw;
             OwnerEthAddress = ownerEthAddress;
             PersonalData = TryParsePersonalData(personalData);
@@ -93,8 +96,8 @@ namespace Etherna.Sdk.Tools.Video.Models
 
         // Builders.
         /// <summary>
-        /// Build a manifest read from a document of schema version 1.x, which has no captions and no marker of the
-        /// videos not safe for work.
+        /// Build a manifest read from a document of schema version 1.x, which has no captions, no marker of the videos
+        /// not safe for work and no content of audio alone.
         /// </summary>
         internal static VideoManifest BuildManifestV1(
             float aspectRatio,
@@ -114,6 +117,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                 description,
                 duration,
                 false,
+                false,
                 title,
                 ownerEthAddress,
                 personalData,
@@ -130,7 +134,7 @@ namespace Etherna.Sdk.Tools.Video.Models
 
         /// <summary>
         /// Build a manifest read from a document of schema version 2.x, which has no marker of the videos not safe for
-        /// work.
+        /// work and no content of audio alone.
         /// </summary>
         internal static VideoManifest BuildManifestV2(
             float aspectRatio,
@@ -150,6 +154,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                 createdAt,
                 description,
                 duration,
+                false,
                 false,
                 title,
                 ownerEthAddress,
@@ -174,9 +179,10 @@ namespace Etherna.Sdk.Tools.Video.Models
 
         /// <summary>
         /// Build a manifest of schema version 3.0, the one the SDK writes: the manifest it gives is valid for the
-        /// readers of that version.
+        /// readers of that version. A content with no video among its sources has the audio alone
+        /// (<see cref="IsAudioOnly"/>).
         /// </summary>
-        /// <param name="aspectRatio">The aspect ratio of the video</param>
+        /// <param name="aspectRatio">The aspect ratio of the video, null for a content of audio alone</param>
         /// <param name="createdAt">The creation date of the video</param>
         /// <param name="description">The description, up to <see cref="DescriptionMaxLength"/> characters</param>
         /// <param name="duration">The duration of the video, at least a second</param>
@@ -185,8 +191,9 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// <param name="ownerEthAddress">The address of the owner of the video</param>
         /// <param name="personalData">The personal data of the client publishing the video, if any, up to
         /// <see cref="PersonalDataMaxLength"/> characters</param>
-        /// <param name="videoSources">The sources of the video, at least one, and only one of type Hls</param>
-        /// <param name="thumbnail">The thumbnail, if any</param>
+        /// <param name="videoSources">The sources of the content, at least one, and only one of type Hls. The Hls
+        /// source of a content of audio alone lists audio streams, and no variants</param>
+        /// <param name="thumbnail">The thumbnail</param>
         /// <param name="captionSources">The captions</param>
         /// <param name="updatedAt">The date of the update, when the manifest replaces a published one</param>
         /// <returns>The manifest</returns>
@@ -194,7 +201,7 @@ namespace Etherna.Sdk.Tools.Video.Models
         /// A value breaks the rules of the version. The exception lists every one that does.
         /// </exception>
         public static VideoManifest BuildManifestV3(
-            float aspectRatio,
+            float? aspectRatio,
             DateTimeOffset createdAt,
             string description,
             TimeSpan duration,
@@ -203,20 +210,26 @@ namespace Etherna.Sdk.Tools.Video.Models
             EthAddress ownerEthAddress,
             string? personalData,
             IEnumerable<VideoManifestVideoSource> videoSources,
-            VideoManifestImage? thumbnail,
+            VideoManifestImage thumbnail,
             IEnumerable<VideoManifestCaptionSource> captionSources,
             DateTimeOffset? updatedAt = null)
         {
+            ArgumentNullException.ThrowIfNull(videoSources);
+
+            //a content has the audio alone when each of its sources has audio streams and no variants: only an Hls
+            //source has them, and any other is a video
+            var sources = videoSources.ToArray();
             var manifest = new VideoManifest(
                 aspectRatio,
                 createdAt,
                 description,
                 duration,
+                sources.Length != 0 && sources.All(s => !s.Variants.Any() && s.AudioStreams.Any()),
                 isNsfw,
                 title,
                 ownerEthAddress,
                 personalData,
-                videoSources,
+                sources,
                 thumbnail,
                 captionSources,
                 updatedAt);
@@ -225,11 +238,19 @@ namespace Etherna.Sdk.Tools.Video.Models
         }
 
         // Properties.
-        public float AspectRatio { get; }
+        /// <summary>
+        /// The aspect ratio of the video, null for a content of audio alone, which has no video
+        /// </summary>
+        public float? AspectRatio { get; }
         public IEnumerable<(SwarmUri Uri, VideoManifestCaptionSource Source)> CaptionSources { get; }
         public DateTimeOffset CreatedAt { get; }
         public string Description { get; }
         public TimeSpan Duration { get; }
+        /// <summary>
+        /// Whether the content has the audio alone, as a song or a recorded talk: no source of it has a video. Only
+        /// a manifest of schema version 3.0 tells it, with an Hls source that lists audio streams and no variants
+        /// </summary>
+        public bool IsAudioOnly { get; }
         /// <summary>
         /// Whether the author marked the video as not safe for work, so that an index and a client can leave it out
         /// of their default listings
@@ -254,6 +275,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                    DateTimeOffset.Equals(CreatedAt, other.CreatedAt) &&
                    string.Equals(Description, other.Description, StringComparison.Ordinal) &&
                    Duration.Equals(other.Duration) &&
+                   IsAudioOnly == other.IsAudioOnly &&
                    IsNsfw == other.IsNsfw &&
                    string.Equals(Title, other.Title, StringComparison.Ordinal) &&
                    OwnerEthAddress.Equals(other.OwnerEthAddress) &&
@@ -275,6 +297,7 @@ namespace Etherna.Sdk.Tools.Video.Models
             hashCode.Add(CreatedAt);
             hashCode.Add(Description, StringComparer.Ordinal);
             hashCode.Add(Duration);
+            hashCode.Add(IsAudioOnly);
             hashCode.Add(IsNsfw);
             hashCode.Add(Title, StringComparer.Ordinal);
             hashCode.Add(OwnerEthAddress);
@@ -305,6 +328,9 @@ namespace Etherna.Sdk.Tools.Video.Models
                 ..GetCommonValidationErrors(TitleMaxLength, DescriptionMaxLength, PersonalDataMaxLength),
                 ..GetCreationTimeAndAspectRatioValidationErrors()
             ];
+            //a content is listed with its thumbnail, a content of audio alone too
+            if (Thumbnail is null)
+                errors.Add(new ValidationError(ValidationErrorType.MissingThumbnail));
             //an Hls video has one source, its master playlist, which lists the variants and the renditions
             if (VideoSources.Count(s => s.Metadata.VideoType == VideoType.Hls) > 1)
                 errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "More than one Hls video source"));
@@ -340,6 +366,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                     audio: s.Metadata.VideoType == VideoType.Hls ?
                         s.Metadata.AudioStreams.Select(r => new Manifest3VideoSourceAudioDto(
                             path: r.Uri,
+                            codecs: r.AudioStream.Codecs,
                             size: r.AudioStream.TotalSourceSize)) :
                         null)));
 
@@ -364,6 +391,7 @@ namespace Etherna.Sdk.Tools.Video.Models
                 ownerEthAddress: OwnerEthAddress,
                 duration: (long)Duration.TotalSeconds,
                 thumbnail: thumbnailDto,
+                audioOnly: IsAudioOnly,
                 nsfw: IsNsfw);
         }
 
@@ -419,7 +447,9 @@ namespace Etherna.Sdk.Tools.Video.Models
             if (CreatedAt.ToUnixTimeSeconds() <= 0)
                 errors.Add(new ValidationError(ValidationErrorType.MissingManifestCreationTime));
 
-            if (AspectRatio <= 0)
+            //the aspect ratio is the one of the video: a content of audio alone, which only a 3.0 manifest tells, has
+            //no video to declare it of
+            if (IsAudioOnly ? AspectRatio is not null : AspectRatio is not > 0)
                 errors.Add(new ValidationError(ValidationErrorType.InvalidAspectRatio));
 
             return errors;

@@ -203,7 +203,7 @@ namespace Etherna.Sdk.AotCompatibility
                             null,
                             1234,
                             [new VideoManifestVideoSourceVariant("720p/playlist.m3u8", "720p", "avc1.64001f,mp4a.40.2", 1000)],
-                            [new VideoManifestVideoSourceAudio("audio/playlist.m3u8", 200)],
+                            [new VideoManifestVideoSourceAudio("audio/playlist.m3u8", "mp4a.40.2", 200)],
                             [],
                             contentReference),
                         new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], [], [], contentReference)
@@ -225,7 +225,40 @@ namespace Etherna.Sdk.AotCompatibility
                 Expect(published.Manifest is not null && published.Manifest.Equals(BuildManifest(null)), "The manifest read back differs.");
                 Expect(personalData.Equals(published.Manifest!.PersonalData), "The personal data read back differs.");
 
-                return $"reference {reference}, schema {published.SchemaVersion}, read back equal";
+                // A content of audio alone: no aspect ratio, and the preview that tells it.
+                VideoManifest BuildAudioOnlyManifest(SwarmReference? contentReference) => VideoManifest.BuildManifestV3(
+                    null,
+                    new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                    "probe description",
+                    TimeSpan.FromSeconds(42),
+                    false,
+                    "probe title",
+                    Address,
+                    null,
+                    [
+                        new VideoManifestVideoSource(
+                            "master.m3u8",
+                            VideoType.Hls,
+                            null,
+                            1234,
+                            [],
+                            [new VideoManifestVideoSourceAudio("audio/playlist.m3u8", "mp4a.40.2", 1200)],
+                            [],
+                            contentReference)
+                    ],
+                    new VideoManifestImage(1, "probeBlurhash", [new VideoManifestImageSource("720.jpeg", ImageType.Jpeg, 720, contentReference)]),
+                    []);
+                var audioOnlyPublished = await videoManifestService.GetPublishedVideoManifestAsync(
+                    await videoManifestService.CreateVideoManifestChunksAsync(
+                        BuildAudioOnlyManifest(SwarmReference.FromString(Hash)),
+                        chunksDirectory).ConfigureAwait(false),
+                    new LocalDirectoryChunkStore(chunksDirectory)).ConfigureAwait(false);
+                Expect(
+                    audioOnlyPublished.Manifest is { IsAudioOnly: true, AspectRatio: null } &&
+                    audioOnlyPublished.Manifest.Equals(BuildAudioOnlyManifest(null)),
+                    "The manifest of audio alone read back differs.");
+
+                return $"reference {reference}, schema {published.SchemaVersion}, read back equal, and so a content of audio alone";
             }
             finally
             {

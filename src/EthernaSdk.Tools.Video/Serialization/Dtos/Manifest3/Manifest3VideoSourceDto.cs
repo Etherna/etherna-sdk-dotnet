@@ -80,12 +80,15 @@ namespace Etherna.Sdk.Tools.Video.Serialization.Dtos.Manifest3
                      !Enum.IsDefined(videoType))
                 errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Video source has unknown type"));
 
-            //an Hls source lists the variants and the audio streams of its master playlist, and no other source
-            //has them
+            //an Hls source lists the variants and the audio streams of its master playlist, at least one of them:
+            //with no variants it has the audio alone. No other source has them
             if (string.Equals(Type, nameof(VideoType.Hls), StringComparison.OrdinalIgnoreCase))
             {
-                if (Variants is null || !Variants.Any())
-                    errors.Add(new ValidationError(ValidationErrorType.InvalidVideoSource, "Hls video source has no variants"));
+                if ((Variants is null || !Variants.Any()) &&
+                    (Audio is null || !Audio.Any()))
+                    errors.Add(new ValidationError(
+                        ValidationErrorType.InvalidVideoSource,
+                        "Hls video source has neither variants nor audio streams"));
             }
             else if (Variants is not null || Audio is not null)
                 errors.Add(new ValidationError(

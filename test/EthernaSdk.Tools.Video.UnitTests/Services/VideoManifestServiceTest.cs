@@ -188,6 +188,63 @@ namespace Etherna.Sdk.Tools.Video.Services
                             new Version(3, 0))));
                 }
                 
+                //v3.0, of a content of audio alone: no aspect ratio, and an Hls source that lists no variants, and
+                //its audio streams with their codecs when it knows them. The preview tells it too
+                {
+                    tests.Add(new(
+                        async chunkStore =>
+                        {
+                            var manifest = BuildNewManifestHelper(chunkStore);
+                            AddRootFileToManifestHelper(manifest, "preview", await UploadStringFileHelper(
+                                """{"v":"3.0","title":"I'm a song","createdAt":1724285934,"ownerAddress":"0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246","duration":212,"thumbnail":{"aspectRatio":1,"blurhash":"UEENPeIpX=w=f*j[ngRktTj=adtSaKjYo#R*","sources":[{"width":480,"type":"jpeg","path":"thumb/480.jpg"}]},"audioOnly":true}""", chunkStore));
+                            AddFileToManifestHelper(manifest, "details", await UploadStringFileHelper(
+                                """{"description":"my description","sources":[{"type":"hls","path":"sources/hls/master.m3u8","size":9500,"variants":[],"audio":[{"path":"sources/hls/aac/playlist.m3u8","codecs":"mp4a.40.2","size":3000},{"path":"sources/hls/flac/playlist.m3u8","codecs":"flac","size":6000},{"path":"sources/hls/it/playlist.m3u8","size":500}]}]}""", chunkStore));
+                            AddFileToManifestHelper(manifest, "sources/hls/master.m3u8", "0000000000000000000000000000000000000000000000000000000000000012");
+                            AddFileToManifestHelper(manifest, "thumb/480.jpg", "0000000000000000000000000000000000000000000000000000000000000010");
+
+                            return (await manifest.GetReferenceAsync(new Hasher()).ConfigureAwait(false)).Hash;
+                        },
+                        new PublishedVideoManifest(
+                            "4816be7223641eb5ee4198d9f04e1596b35b46a16de7b12407fad70d66083b00",
+                            VideoManifest.BuildManifestV3(
+                                null,
+                                DateTimeOffset.Parse("8/22/2024 12:18:54 AM +00:00"),
+                                "my description",
+                                TimeSpan.FromSeconds(212),
+                                false,
+                                "I'm a song",
+                                "0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246",
+                                null,
+                                [
+                                    new VideoManifestVideoSource(
+                                        "master.m3u8",
+                                        VideoType.Hls,
+                                        null,
+                                        9500,
+                                        [],
+                                        [
+                                            new VideoManifestVideoSourceAudio("aac/playlist.m3u8", "mp4a.40.2", 3000),
+                                            new VideoManifestVideoSourceAudio("flac/playlist.m3u8", "flac", 6000),
+                                            new VideoManifestVideoSourceAudio("it/playlist.m3u8", null, 500)
+                                        ],
+                                        [],
+                                        null)
+                                ],
+                                new VideoManifestImage(
+                                    1,
+                                    "UEENPeIpX=w=f*j[ngRktTj=adtSaKjYo#R*",
+                                    [
+                                        new VideoManifestImageSource(
+                                            "480.jpg",
+                                            ImageType.Jpeg,
+                                            480,
+                                            null)
+                                    ]),
+                                []),
+                            [],
+                            new Version(3, 0))));
+                }
+
                 //v2.1
                 {
                     tests.Add(new(
@@ -640,6 +697,41 @@ namespace Etherna.Sdk.Tools.Video.Services
                         """[{"type":"hls","path":"sources/hls/a.m3u8","size":1,"variants":[null],"audio":[null]}]"""),
                     new ValidationError(ValidationErrorType.InvalidVideoSource, "Video variant is null"),
                     new ValidationError(ValidationErrorType.InvalidVideoSource, "Audio stream is null")));
+                tests.Add(new(
+                    3,
+                    (_, details) => details["sources"] = JsonNode.Parse(
+                        """[{"type":"hls","path":"sources/hls/a.m3u8","size":1,"variants":[],"audio":[]}]"""),
+                    new ValidationError(ValidationErrorType.InvalidVideoSource, "Hls video source has neither variants nor audio streams")));
+
+                //a content of audio alone, which only a v3 manifest tells: an Hls source with audio streams and no
+                //variants, no aspect ratio, and a preview that tells it as the sources do. Read as an earlier version,
+                //it is a video without its aspect ratio
+                tests.AddRange([
+                    new(3, AlterManifestDocumentsToAudioOnlyHelper),
+                    new(2, AlterManifestDocumentsToAudioOnlyHelper,
+                        new ValidationError(ValidationErrorType.InvalidAspectRatio)),
+                    new(3, (preview, details) =>
+                        {
+                            AlterManifestDocumentsToAudioOnlyHelper(preview, details);
+                            details["aspectRatio"] = 1.5;
+                        },
+                        new ValidationError(ValidationErrorType.InvalidAspectRatio)),
+                    new(3, (preview, details) =>
+                        {
+                            AlterManifestDocumentsToAudioOnlyHelper(preview, details);
+                            preview.Remove("audioOnly");
+                        },
+                        new ValidationError(ValidationErrorType.InvalidVideoSource, "The sources have the audio alone, and the preview doesn't tell it")),
+                    new(3, (preview, _) => preview["audioOnly"] = true,
+                        new ValidationError(ValidationErrorType.InvalidVideoSource, "The preview tells a content of audio alone, and a source has a video"))
+                ]);
+
+                //a v3 manifest has its thumbnail, which a v2 one can leave out
+                tests.AddRange([
+                    new(2, (preview, _) => preview.Remove("thumbnail")),
+                    new(3, (preview, _) => preview.Remove("thumbnail"),
+                        new ValidationError(ValidationErrorType.MissingThumbnail))
+                ]);
 
                 return tests.Select(t => new object[] { t });
             }
@@ -770,7 +862,10 @@ namespace Etherna.Sdk.Tools.Video.Services
                 ownerEthAddress: "0x7cd4878e21d9ce3da6611ae27a1b73827af81374",
                 personalData: null,
                 videoSources: [new VideoManifestVideoSource("720p.mp4", VideoType.Mp4, "720p", 1234, [], [], [], SwarmReference.PlainZero)],
-                thumbnail: null);
+                thumbnail: new VideoManifestImage(
+                    1.78f,
+                    "UcGkx38v?CKhoej[j[jtM|bHs:jZjaj[j@ay",
+                    [new VideoManifestImageSource("720.jpeg", ImageType.Jpeg, 720, SwarmReference.PlainZero)]));
             var videoManifestService = new VideoManifestService(new ChunkService());
             var chunkDirectory = Directory.CreateTempSubdirectory();
 
@@ -874,7 +969,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             var chunkStore = new MemoryChunkStore();
             var manifest = BuildNewManifestHelper(chunkStore);
             AddRootFileToManifestHelper(manifest, "preview", await UploadStringFileHelper(
-                $$"""{"v":"{{version}}","title":"I'm a title","createdAt":1724285934,"ownerAddress":"0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246","duration":587{{nsfwJson}}}""", chunkStore));
+                $$"""{"v":"{{version}}","title":"I'm a title","createdAt":1724285934,"ownerAddress":"0x6163C4b8264a03CCAc412B83cbD1B551B6c6C246","duration":587,"thumbnail":{"aspectRatio":1.5,"blurhash":"blurhash","sources":[{"type":"png","width":720,"path":"thumb/720.png"}]}{{nsfwJson}}}""", chunkStore));
             AddFileToManifestHelper(manifest, "details", await UploadStringFileHelper(
                 """{"description":"my description","aspectRatio":1.7777778,"sources":[{"type":"mp4","quality":"720p","path":"sources/mp4/720p.mp4","size":1234}]}""", chunkStore));
             var rootHash = (await manifest.GetReferenceAsync(new Hasher(), TestContext.Current.CancellationToken)).Hash;
@@ -1109,6 +1204,17 @@ namespace Etherna.Sdk.Tools.Video.Services
                     }));
 
             AddFileToManifestHelper(manifest, rootFileName, rootFileReference);
+        }
+
+        /// <summary>
+        /// Make the documents of a valid manifest of a video the ones of a content of audio alone
+        /// </summary>
+        private static void AlterManifestDocumentsToAudioOnlyHelper(JsonObject preview, JsonObject details)
+        {
+            preview["audioOnly"] = true;
+            details.Remove("aspectRatio");
+            details["sources"] = JsonNode.Parse(
+                """[{"type":"hls","path":"sources/hls/master.m3u8","size":1234,"variants":[],"audio":[{"path":"sources/hls/audio/playlist.m3u8","codecs":"mp4a.40.2","size":1000}]}]""");
         }
 
         /// <summary>

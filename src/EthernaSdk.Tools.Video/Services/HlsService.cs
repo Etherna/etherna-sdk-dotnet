@@ -40,6 +40,28 @@ namespace Etherna.Sdk.Tools.Video.Services
         public const int MaxConcurrentReads = 16;
 
         // Methods.
+        public async Task<HlsAudioVariant> ParseAudioVariantFromHlsStreamPlaylistFileAsync(
+            FileBase streamPlaylistFile,
+            SwarmAddress? streamPlaylistSwarmAddress,
+            HlsMediaPlaylist streamPlaylist,
+            string? codecs,
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(streamPlaylist);
+            ArgumentNullException.ThrowIfNull(streamPlaylistFile);
+
+            return new HlsAudioVariant(
+                streamPlaylistFile,
+                await BuildMediaFilesAsync(
+                    streamPlaylistFile,
+                    streamPlaylistSwarmAddress,
+                    streamPlaylist,
+                    chunkStore,
+                    cancellationToken).ConfigureAwait(false),
+                codecs);
+        }
+
         public async Task<HlsVideoEncoding> ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
             FileBase masterFile,
             SwarmAddress? masterSwarmAddress,
@@ -116,8 +138,9 @@ namespace Etherna.Sdk.Tools.Video.Services
 
             // Build variants from streams on master playlist.
             //the video variants are the same video, whose durations can differ by some frames. The audio can go on
-            //after it
-            var duration = TimeSpan.Zero;
+            //after it, and the encoding lasts as its video: with no video, as its longest variant with the audio alone
+            var audioDuration = TimeSpan.Zero;
+            var videoDuration = TimeSpan.Zero;
             List<HlsAudioVariant> audioVariants = [];
             List<HlsVideoVariant> variants = [];
             for (var i = 0; i < masterPlaylist.Streams.Count; i++)
@@ -140,9 +163,10 @@ namespace Etherna.Sdk.Tools.Video.Services
                 if (resolution is null)
                 {
                     audioVariants.Add(new HlsAudioVariant(playlistFile, playlistMediaFiles, stream.Codecs));
+                    audioDuration = TimeSpan.FromTicks(Math.Max(audioDuration.Ticks, playlist.Duration.Ticks));
                     continue;
                 }
-                duration = TimeSpan.FromTicks(Math.Max(duration.Ticks, playlist.Duration.Ticks));
+                videoDuration = TimeSpan.FromTicks(Math.Max(videoDuration.Ticks, playlist.Duration.Ticks));
 
                 // Find its audio rendition.
                 //the ones of its group are alternatives: a player starts from the default one, or from the first when
@@ -161,10 +185,6 @@ namespace Etherna.Sdk.Tools.Video.Services
                     audioRenditionUri is null ? null : renditions[audioRenditionUri]));
             }
 
-            //the encoding of a video has a video: the streams of a content of audio alone are not one
-            if (variants.Count == 0)
-                throw new InvalidOperationException("The master playlist has no stream with a video");
-
             // Build i-frame playlists from i-frame streams on master playlist.
             List<HlsIFramePlaylist> iFramePlaylists = [];
             foreach (var iFrameStream in masterPlaylist.IFrameStreams)
@@ -174,7 +194,7 @@ namespace Etherna.Sdk.Tools.Video.Services
             }
 
             return new HlsVideoEncoding(
-                duration,
+                variants.Count == 0 ? audioDuration : videoDuration,
                 masterFileDirectory.OriginalUri,
                 masterFile,
                 variants.ToArray(),
@@ -203,11 +223,7 @@ namespace Etherna.Sdk.Tools.Video.Services
                     streamPlaylistFile,
                     streamPlaylistSwarmAddress,
                     streamPlaylist,
-                    await BuildManifestAsync(
-                        streamPlaylistSwarmAddress,
-                        chunkStore,
-                        cancellationToken).ConfigureAwait(false),
-                    [],
+                    chunkStore,
                     cancellationToken).ConfigureAwait(false),
                 height,
                 width,
@@ -263,6 +279,26 @@ namespace Etherna.Sdk.Tools.Video.Services
                     playlistSwarmAddress.Value.Reference,
                     chunkStore,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        /// <summary>
+        /// Build the files a media playlist read alone lists, with the manifest of the playlist
+        /// </summary>
+        private async Task<FileBase[]> BuildMediaFilesAsync(
+            FileBase playlistFile,
+            SwarmAddress? playlistSwarmAddress,
+            HlsMediaPlaylist playlist,
+            IReadOnlyChunkStore chunkStore,
+            CancellationToken cancellationToken) =>
+            await BuildMediaFilesAsync(
+                playlistFile,
+                playlistSwarmAddress,
+                playlist,
+                await BuildManifestAsync(
+                    playlistSwarmAddress,
+                    chunkStore,
+                    cancellationToken).ConfigureAwait(false),
+                [],
+                cancellationToken).ConfigureAwait(false);
 
         /// <summary>
         /// Build the files a media playlist lists: its media initialization sections and its segments, in its order

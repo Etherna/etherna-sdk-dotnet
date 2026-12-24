@@ -87,6 +87,45 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Equal(manifest, videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt, "personal data"));
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task BuildVideoAsync_RebuildsAContentOfAudioAloneThatBuildsTheSameManifest(bool fromMasterPlaylist)
+        {
+            // Setup.
+            var (manifest, publishedManifest) = await PublishAudioOnlyContentHelper(fromMasterPlaylist);
+
+            // Action.
+            var video = await videoMappingService.BuildVideoAsync(
+                publishedManifest,
+                chunkStore,
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            //the manifest is read back valid, and tells a content of audio alone
+            Assert.Empty(publishedManifest.ValidationErrors);
+            Assert.True(publishedManifest.Manifest!.IsAudioOnly);
+
+            //the content is rebuilt with no video: its variant with the audio alone, with its codecs and its files,
+            //each with the reference it was published with
+            Assert.True(video.IsAudioOnly);
+            Assert.Null(video.AspectRatio);
+            Assert.Equal(TimeSpan.FromSeconds(12), video.Duration);
+            var encoding = Assert.IsType<HlsVideoEncoding>(video.VideoEncoding);
+            Assert.Empty(encoding.Variants);
+            var audioVariant = Assert.Single(encoding.AudioVariants);
+            Assert.Equal("mp4a.40.2", audioVariant.Codecs);
+            Assert.Equal(
+                ["playlist.m3u8", "playlist.m4s"],
+                audioVariant.MediaFiles.Prepend(audioVariant.PlaylistFile).Select(f => f.FileName));
+            Assert.Equal(
+                manifest.VideoSources.Single().Metadata.AdditionalFiles.Select(f => (SwarmReference?)f.File.SwarmReference),
+                encoding.PlaylistFiles.Concat(encoding.MediaFiles).Select(f => f.SwarmReference));
+
+            //and so the manifest is the same again: publishing the content again writes no file
+            Assert.Equal(manifest, videoMappingService.BuildVideoManifest(video, OwnerAddress, CreatedAt, "personal data"));
+        }
+
         [Fact]
         public async Task BuildVideoAsync_RebuildsAnFmp4HlsEncodingWithTheInitializationSectionsOfItsStreams()
         {
@@ -632,18 +671,22 @@ namespace Etherna.Sdk.Tools.Video.Services
                 source.TotalSourceSize);
 
             //it tells the variants of the video, and the playlists with the audio alone, each once: the ones of the
-            //audio renditions, and then the ones of the streams with the audio alone
+            //audio renditions, and then the ones of the streams with the audio alone. The master playlist declares
+            //the codecs of a stream, and not the ones of a rendition: the english audio, a rendition that a stream
+            //with the audio alone lists too, has the ones of that stream
             Assert.Equal(
                 [
                     (new SwarmUri("sources/hls/720p/playlist.m3u8", UriKind.Relative), "720p", "avc1.64001f,mp4a.40.2"),
                     (new SwarmUri("sources/hls/360p/playlist.m3u8", UriKind.Relative), "360p", null)
                 ],
                 source.Variants.Select(v => (v.Uri, v.Variant.Quality, v.Variant.Codecs)));
+            (string Name, string? Codecs)[] expectedAudioStreams = [("en", "mp4a.40.2"), ("it", null), ("low", null)];
             Assert.Equal(
-                new[] { "en", "it", "low" }.Select(name => (
-                    new SwarmUri($"sources/hls/{name}/playlist.m3u8", UriKind.Relative),
-                    encodingDirectory.GetDirectories(name).Single().GetFiles().Sum(f => f.Length))),
-                source.AudioStreams.Select(a => (a.Uri, a.AudioStream.TotalSourceSize)));
+                expectedAudioStreams.Select(stream => (
+                    new SwarmUri($"sources/hls/{stream.Name}/playlist.m3u8", UriKind.Relative),
+                    stream.Codecs,
+                    encodingDirectory.GetDirectories(stream.Name).Single().GetFiles().Sum(f => f.Length))),
+                source.AudioStreams.Select(a => (a.Uri, a.AudioStream.Codecs, a.AudioStream.TotalSourceSize)));
 
             //every playlist, also the ones that the manifest doesn't tell, and then every file they list, are its
             //additional files, each once and with its content type
@@ -779,6 +822,51 @@ namespace Etherna.Sdk.Tools.Video.Services
             Assert.Equal(
                 expectedAudioRenditions,
                 publishedSource.AudioStreams.Select(r => (r.Uri, r.AudioStream.TotalSourceSize)));
+        }
+
+        [Fact]
+        public async Task BuildVideoManifest_MapsAnEncodingOfAudioAloneToASourceWithItsAudioStreamsAndNoVariants()
+        {
+            // Action.
+            var (manifest, publishedManifest) = await PublishAudioOnlyContentHelper(true);
+
+            // Assert.
+            //a content of audio alone has no aspect ratio, and its Hls source lists no variants. The audio of its master
+            //playlist, a rendition that a stream with the audio alone lists too, is one audio stream, with the codecs
+            //of the stream and the bytes of its files. The source weighs as the whole encoding
+            Assert.True(manifest.IsAudioOnly);
+            Assert.Null(manifest.AspectRatio);
+            var (sourceUri, source) = Assert.Single(manifest.VideoSources);
+            Assert.Equal(
+                (new SwarmUri("sources/hls/master.m3u8", UriKind.Relative), VideoType.Hls),
+                (sourceUri, source.VideoType));
+            Assert.Empty(source.Variants);
+            var encodingDirectory = new DirectoryInfo(Path.Combine(directory, "source", "audio-content"));
+            (SwarmUri, string?, long)[] expectedAudioStreams =
+            [
+                (new SwarmUri("sources/hls/audio/playlist.m3u8", UriKind.Relative),
+                    "mp4a.40.2",
+                    encodingDirectory.GetDirectories("audio").Single().GetFiles().Sum(f => f.Length))
+            ];
+            Assert.Equal(
+                expectedAudioStreams,
+                source.AudioStreams.Select(a => (a.Uri, a.AudioStream.Codecs, a.AudioStream.TotalSourceSize)));
+            Assert.Equal(
+                encodingDirectory.GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length),
+                source.TotalSourceSize);
+
+            //it has its thumbnail, as a video
+            Assert.NotNull(manifest.Thumbnail);
+
+            //the mantaray manifest lists every file of the encoding at its path, with its content type
+            Assert.Equal(
+                [
+                    ("sources/hls/audio/playlist.m3u8", "application/x-mpegURL", "playlist.m3u8"),
+                    ("sources/hls/audio/playlist.m4s", "video/iso.segment", "playlist.m4s"),
+                    ("sources/hls/master.m3u8", "application/x-mpegURL", "master.m3u8")
+                ],
+                (await ListMantarayFilesHelper(publishedManifest.Reference))
+                    .Where(f => f.Path.StartsWith("sources/", StringComparison.Ordinal)));
         }
 
         [Fact]
@@ -1202,6 +1290,103 @@ namespace Etherna.Sdk.Tools.Video.Services
             var manifest = ReferencedMantarayManifest.BuildNew(manifestReference, chunkStore, RedundancyLevel.None);
             await VisitNodeHelper((MantarayNodeBase)manifest.RootNode, "");
             return files.OrderBy(f => f.Item1, StringComparer.Ordinal).ToArray();
+        }
+
+        /// <summary>
+        /// Publish on the node a content with the audio alone, as FFmpeg 9.1 encodes it with -hls_segment_type fmp4 and
+        /// "-hls_flags single_file": a media playlist that lists by its parts a single media file. The encoding is read
+        /// from its files, which get their references once their chunks are on the node, as an application does
+        /// </summary>
+        /// <param name="fromMasterPlaylist">Whether the encoding is read from the master playlist that FFmpeg writes,
+        /// whose stream with the audio alone has the playlist of its audio rendition. Otherwise the media playlist is
+        /// read alone, as a variant with the audio alone, and gets the master playlist that an application writes for
+        /// it</param>
+        /// <returns>The manifest written, with the references of its files, and the one read back</returns>
+        private async Task<(VideoManifest Manifest, PublishedVideoManifest PublishedManifest)> PublishAudioOnlyContentHelper(
+            bool fromMasterPlaylist)
+        {
+            var hlsService = new HlsService(uFileProvider);
+            var encodingDirectory = Path.Combine(directory, "source", "audio-content");
+            Directory.CreateDirectory(Path.Combine(encodingDirectory, "audio"));
+            await File.WriteAllTextAsync(
+                Path.Combine(encodingDirectory, "audio", "playlist.m4s"),
+                "initialization section and segments of the audio");
+            await File.WriteAllTextAsync(
+                Path.Combine(encodingDirectory, "audio", "playlist.m3u8"),
+                """
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-TARGETDURATION:6
+                #EXT-X-MEDIA-SEQUENCE:0
+                #EXT-X-PLAYLIST-TYPE:VOD
+                #EXT-X-MAP:URI="playlist.m4s",BYTERANGE="765@0"
+                #EXTINF:6.000000,
+                #EXT-X-BYTERANGE:97157@765
+                playlist.m4s
+                #EXTINF:6.000000,
+                #EXT-X-BYTERANGE:96913@97922
+                playlist.m4s
+                #EXT-X-ENDLIST
+
+                """);
+
+            // Read the encoding.
+            HlsVideoEncoding encoding;
+            var masterPath = Path.Combine(encodingDirectory, "master.m3u8");
+            if (fromMasterPlaylist)
+            {
+                await File.WriteAllTextAsync(
+                    masterPath,
+                    """
+                    #EXTM3U
+                    #EXT-X-VERSION:7
+                    #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="audio_0",DEFAULT=YES,CHANNELS="2",URI="audio/playlist.m3u8"
+                    #EXT-X-STREAM-INF:BANDWIDTH=129679,AVERAGE-BANDWIDTH=129583,CODECS="mp4a.40.2",AUDIO="group_audio"
+                    audio/playlist.m3u8
+
+                    """);
+                var masterFile = await uFileProvider.BuildLocalFileAsync(masterPath);
+                encoding = await hlsService.ParseVideoEncodingFromHlsMasterPlaylistFileAsync(
+                    masterFile,
+                    null,
+                    (await hlsService.TryParseHlsMasterPlaylistFromFileAsync(masterFile))!,
+                    new Dictionary<string, (int Width, int Height)?>(),
+                    chunkStore);
+            }
+            else
+            {
+                var playlistFile = await uFileProvider.BuildLocalFileAsync(
+                    Path.Combine(encodingDirectory, "audio", "playlist.m3u8"));
+                var playlist = (await hlsService.TryParseHlsMediaPlaylistFromFileAsync(playlistFile))!;
+                var audioVariant = await hlsService.ParseAudioVariantFromHlsStreamPlaylistFileAsync(
+                    playlistFile,
+                    null,
+                    playlist,
+                    "mp4a.40.2",
+                    chunkStore);
+
+                //the application knows the bitrate and the codecs of the media it decoded
+                await File.WriteAllTextAsync(
+                    masterPath,
+                    "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=129679,CODECS=\"mp4a.40.2\"\naudio/playlist.m3u8\n");
+                encoding = new HlsVideoEncoding(
+                    playlist.Duration,
+                    encodingDirectory,
+                    await uFileProvider.BuildLocalFileAsync(masterPath),
+                    [],
+                    [audioVariant],
+                    [],
+                    []);
+            }
+
+            // Write the chunks of its files.
+            foreach (var file in encoding.PlaylistFiles.Concat(encoding.MediaFiles).Prepend(encoding.MasterFile))
+            {
+                await using var stream = await file.ReadToStreamAsync();
+                file.SwarmReference = await chunkService.WriteDataChunksAsync(chunkStore, stream);
+            }
+
+            return await PublishEncodingHelper(encoding);
         }
 
         /// <summary>

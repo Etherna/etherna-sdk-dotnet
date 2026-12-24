@@ -67,7 +67,8 @@ need, and call it from your .NET application with sign-in and access tokens mana
   playlists into video encodings, with every playlist they list: their variants, the audio they share
   or of another language, the subtitles and the i-frame streams.
 - **Video domain** — a video with its encoding, its thumbnails and its subtitles, mapped to the manifest
-  that publishes it, and rebuilt from a published one with every file it leads to.
+  that publishes it, and rebuilt from a published one with every file it leads to. A content with the
+  audio alone, as a song or a recorded talk, is published the same way.
 - **Universal files** — `UUri` and `UFile` address and read a file through the same API wherever it is
   located: on the local disk, online over HTTP, or on Swarm. An experimental library.
 - **Token prices** — read the BZZ and Ether prices from the Uniswap v3 pools on Ethereum mainnet.
@@ -408,6 +409,10 @@ a player knows what a whole view weighs at each quality, and the details carry n
 A video its author marks as not safe for work (`IsNsfw`) is marked in the preview of its manifest, the
 file the listings of an index and of a client are made of, so that they can leave it out by default
 without reading any other file. A manifest of an earlier version is not marked.
+A content with the audio alone, as a song or a recorded talk, is the HLS source of a video without its
+variants: it lists its audio streams, each with its codecs when the master playlist declares them, its
+details have no aspect ratio, and its preview tells it too (`IsAudioOnly`). Every 3.0 manifest has a
+thumbnail, a content of audio alone too.
 Given the postage stamper of the upload, whose issuer counts the chunks in the buckets of the batch,
 and a compaction level, it places those chunks in the emptier buckets of the batch, so that the batch
 needs less depth. The calls sharing a stamper count once a chunk they repeat.
@@ -465,6 +470,14 @@ A new video is published the same way, once the chunks of its files are written 
 `SwarmReference`: `BuildVideoManifest` names the first file that has none. The SDK decodes no image:
 a `ThumbnailFile` is built with the blurhash and the sizes the application reads from it, and a video
 rebuilt from a manifest takes them from the manifest. A manifest of schema version 2 or 3 is rebuilt.
+
+A content with the audio alone, as a song or a recorded talk, is a `Video` whose encoding has no video
+variant (`IsAudioOnly`): an HLS encoding whose master playlist lists streams with the audio alone, as
+the encodings of a song at more bitrates or with more codecs, which `HlsService` reads as any other.
+It is published and rebuilt as a video is, with no aspect ratio, and with at least a thumbnail. A media
+playlist of audio that has no master playlist is read as a variant with the audio alone
+(`ParseAudioVariantFromHlsStreamPlaylistFileAsync`), and becomes an encoding with the master playlist
+that the application writes for it: only who decoded the media knows its bitrate and its codecs.
 
 ### Universal files — one API for local, online and Swarm files
 

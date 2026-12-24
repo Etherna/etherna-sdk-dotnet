@@ -19,7 +19,8 @@ using System.Linq;
 namespace Etherna.Sdk.Tools.Video.Models
 {
     /// <summary>
-    /// A video as an application publishes it: its texts, its encoding, its thumbnails and its subtitles.
+    /// A video as an application publishes it: its texts, its encoding, its thumbnails and its subtitles. A content
+    /// with the audio alone, as a song or a recorded talk, is one too: its encoding has no video variant.
     /// </summary>
 #pragma warning disable CA1724 //the name of the aggregate is the one of the last segment of the namespace of the tools
     public class Video
@@ -53,21 +54,22 @@ namespace Etherna.Sdk.Tools.Video.Models
 
         // Properties.
         /// <summary>
-        /// The aspect ratio of the video, taken from its widest variant
+        /// The aspect ratio of the video, taken from its widest variant. Null for a content with the audio alone,
+        /// which has no video
         /// </summary>
-        public float AspectRatio
-        {
-            get
-            {
-                var largerVideo = VideoEncoding.Variants.MaxBy(v => v.Width) ?? throw new InvalidOperationException();
-                return (float)largerVideo.Width / largerVideo.Height;
-            }
-        }
+        public float? AspectRatio =>
+            VideoEncoding.Variants.MaxBy(v => v.Width) is { } widestVariant ?
+                (float)widestVariant.Width / widestVariant.Height :
+                null;
         public string Description { get; }
         /// <summary>
         /// The duration of the video, which is the one of its encoding
         /// </summary>
         public TimeSpan Duration => VideoEncoding.Duration;
+        /// <summary>
+        /// Whether the content has the audio alone: its encoding has no video variant
+        /// </summary>
+        public bool IsAudioOnly => VideoEncoding.IsAudioOnly;
         /// <summary>
         /// Whether the author marked the video as not safe for work
         /// </summary>

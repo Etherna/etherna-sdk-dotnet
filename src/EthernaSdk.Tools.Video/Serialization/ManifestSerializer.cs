@@ -336,6 +336,7 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                         return (null, [new ValidationError(ValidationErrorType.InvalidVideoSource, "Invalid audio stream path")]);
                     audioStreams.Add(new VideoManifestVideoSourceAudio(
                         audioStreamDto.Path[sourceDirectoryPath.Length..],
+                        audioStreamDto.Codecs,
                         audioStreamDto.Size));
                 }
 
@@ -353,7 +354,8 @@ namespace Etherna.Sdk.Tools.Video.Serialization
             }
 
             // Build manifest.
-            return TryBuildManifest(() => VideoManifest.BuildManifestV3(
+            //a missing thumbnail is reported by the builder, as any value that breaks a rule of the version
+            var (manifest, buildErrors) = TryBuildManifest(() => VideoManifest.BuildManifestV3(
                 detailsManifestDto.AspectRatio,
                 DateTimeOffset.FromUnixTimeSeconds(previewManifestDto.CreatedAt),
                 detailsManifestDto.Description,
@@ -363,11 +365,23 @@ namespace Etherna.Sdk.Tools.Video.Serialization
                 previewManifestDto.OwnerAddress,
                 detailsManifestDto.PersonalData,
                 videoSources,
-                thumbnail,
+                thumbnail!,
                 captions,
                 previewManifestDto.UpdatedAt.HasValue ?
                     DateTimeOffset.FromUnixTimeSeconds(previewManifestDto.UpdatedAt.Value) :
                     null));
+
+            /* The preview tells a content of audio alone to who reads the previews alone, as a listing does, and the
+             * sources of the details tell it to the others: the two agree. */
+            if (manifest is not null &&
+                manifest.IsAudioOnly != previewManifestDto.AudioOnly)
+                return (null, [new ValidationError(
+                    ValidationErrorType.InvalidVideoSource,
+                    previewManifestDto.AudioOnly ?
+                        "The preview tells a content of audio alone, and a source has a video" :
+                        "The sources have the audio alone, and the preview doesn't tell it")]);
+
+            return (manifest, buildErrors);
         }
 
         // Internal methods.

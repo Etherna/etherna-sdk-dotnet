@@ -226,6 +226,11 @@ namespace Etherna.Sdk.Tools.Video.Services
                             .DistinctBy(audioStream => audioStream.PlaylistFile.UUri)
                             .Select(audioStream => new VideoManifestVideoSourceAudio(
                                 GetManifestRelativePath(hlsEncoding, audioStream.PlaylistFile),
+                                //the master playlist declares the codecs of a variant stream, and not the ones of a
+                                //rendition: a stream has the ones of the variant with the audio alone of its playlist
+                                hlsEncoding.AudioVariants
+                                    .FirstOrDefault(v => v.PlaylistFile.UUri.Equals(audioStream.PlaylistFile.UUri))
+                                    ?.Codecs,
                                 audioStream.TotalByteSize))
                             .ToArray(),
                         hlsEncoding.PlaylistFiles
@@ -308,10 +313,13 @@ namespace Etherna.Sdk.Tools.Video.Services
         /// aspect ratio of the manifest, the one of the widest variant: rounded, it is exact for that variant, so the
         /// rebuilt video keeps the ratio
         /// </summary>
-        private static (int Width, int Height) GetResolution(string quality, float aspectRatio)
+        private static (int Width, int Height) GetResolution(string quality, float? aspectRatio)
         {
+            //the builder of a manifest refuses a video that declares no aspect ratio
+            var ratio = aspectRatio ??
+                throw new InvalidOperationException("The manifest lists a video, and declares no aspect ratio");
             var height = int.Parse(quality.TrimEnd('p'), CultureInfo.InvariantCulture);
-            return ((int)Math.Round(height * aspectRatio), height);
+            return ((int)Math.Round(height * ratio), height);
         }
 
         //the file is named without its uri, which can carry credentials when it is online

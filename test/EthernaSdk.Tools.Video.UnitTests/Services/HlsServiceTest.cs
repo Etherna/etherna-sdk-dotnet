@@ -60,6 +60,40 @@ namespace Etherna.Sdk.Tools.Video.Services
             #EXT-X-ENDLIST
             """;
 
+        //the output of FFmpeg 9.1 for an audio alone, with -hls_segment_type fmp4, "-hls_flags single_file" and
+        //"-var_stream_map 'a:0,agroup:audio,default:yes,name:audio'": a stream with the audio alone, whose playlist is
+        //the one of its audio rendition too, and a single media file that the playlist lists by its parts
+        private static readonly (string Path, string Content)[] FFmpegAudioOnlyEncodingFiles =
+        [
+            ("master.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="audio_0",DEFAULT=YES,CHANNELS="2",URI="audio/playlist.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=129679,AVERAGE-BANDWIDTH=129583,CODECS="mp4a.40.2",AUDIO="group_audio"
+                audio/playlist.m3u8
+
+                """),
+            ("audio/playlist.m3u8",
+                """
+                #EXTM3U
+                #EXT-X-VERSION:7
+                #EXT-X-TARGETDURATION:6
+                #EXT-X-MEDIA-SEQUENCE:0
+                #EXT-X-PLAYLIST-TYPE:VOD
+                #EXT-X-MAP:URI="playlist.m4s",BYTERANGE="765@0"
+                #EXTINF:6.013968,
+                #EXT-X-BYTERANGE:97157@765
+                playlist.m4s
+                #EXTINF:5.990748,
+                #EXT-X-BYTERANGE:96913@97922
+                playlist.m4s
+                #EXT-X-ENDLIST
+
+                """),
+            ("audio/playlist.m4s", "initialization section and segments of the audio")
+        ];
+
         //the output of FFmpeg 9.1 with -hls_segment_type fmp4: two AV1 variants, and an H.264 one at the height of the
         //lower, each stream with its initialization section beside its segments. The files follow the order of the
         //encoding: the master playlist, then each stream playlist with the files it lists
@@ -625,6 +659,33 @@ namespace Etherna.Sdk.Tools.Video.Services
 
         // Tests.
         [Fact]
+        public async Task ParseAudioVariantFromHlsStreamPlaylistFileAsync_ReadsAPlaylistAloneAsAVariantWithTheAudioAlone()
+        {
+            // Setup.
+            //a media playlist of audio with no master playlist, as FFmpeg writes it when it is not asked for one
+            var streamPlaylistFile = await BuildPlaylistFileHelper(
+                FFmpegAudioOnlyEncodingFiles[1].Path,
+                FFmpegAudioOnlyEncodingFiles[1].Content);
+            await WriteFileHelper(FFmpegAudioOnlyEncodingFiles[2].Path, FFmpegAudioOnlyEncodingFiles[2].Content);
+
+            // Action.
+            var variant = await new HlsService(uFileProvider).ParseAudioVariantFromHlsStreamPlaylistFileAsync(
+                streamPlaylistFile,
+                null,
+                await ParseMediaPlaylistHelper(streamPlaylistFile),
+                "mp4a.40.2",
+                new MemoryChunkStore(),
+                TestContext.Current.CancellationToken);
+
+            // Assert.
+            //the variant has its playlist, the files that it lists and the codecs that its reader gives: it becomes an
+            //encoding with the master playlist that the application writes for it
+            Assert.Same(streamPlaylistFile, variant.PlaylistFile);
+            Assert.Equal(["audio/playlist.m4s"], variant.MediaFiles.Select(GetRelativePathHelper));
+            Assert.Equal("mp4a.40.2", variant.Codecs);
+        }
+
+        [Fact]
         public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsAnEncodingOfFFmpeg()
         {
             // Setup.
@@ -703,6 +764,38 @@ namespace Etherna.Sdk.Tools.Video.Services
             // Assert.
             //also when the audio is a variant stream too, with the audio alone
             Assert.Single(encoding.AudioVariants);
+            Assert.Equal(TimeSpan.FromSeconds(10), encoding.Duration);
+        }
+
+        [Fact]
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_HasTheDurationOfTheLongestAudioVariantWithoutAVideo()
+        {
+            // Setup.
+            //two encodings of the same audio, whose durations differ by some samples, and the audio of another
+            //language, a rendition that no stream has as its own
+            foreach (var (stream, duration) in new[] { ("aac", "10"), ("flac", "9.9"), ("it", "12") })
+            {
+                await WriteFileHelper(
+                    $"{stream}/playlist.m3u8",
+                    $"#EXTM3U\n#EXT-X-TARGETDURATION:12\n#EXTINF:{duration},\n0.m4s\n#EXT-X-ENDLIST\n");
+                await WriteFileHelper($"{stream}/0.m4s", "segment0");
+            }
+
+            // Action.
+            var encoding = await ParseLocalMasterPlaylistHelper(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Italiano",LANGUAGE="it",URI="it/playlist.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS="mp4a.40.2",AUDIO="audio"
+                aac/playlist.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="flac",AUDIO="audio"
+                flac/playlist.m3u8
+                """);
+
+            // Assert.
+            //the renditions are not looked at, as with a video
+            Assert.Equal(["mp4a.40.2", "flac"], encoding.AudioVariants.Select(v => v.Codecs));
+            Assert.Single(encoding.Renditions);
             Assert.Equal(TimeSpan.FromSeconds(10), encoding.Duration);
         }
 
@@ -1167,21 +1260,38 @@ namespace Etherna.Sdk.Tools.Video.Services
         }
 
         [Fact]
-        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_RefusesAMasterPlaylistWithoutAVideo()
+        public async Task ParseVideoEncodingFromHlsMasterPlaylistFileAsync_ReadsAnEncodingOfAudioAloneOfFFmpeg()
         {
             // Setup.
-            await WriteStreamHelper("audio-only");
+            foreach (var (path, content) in FFmpegAudioOnlyEncodingFiles[1..])
+                await WriteFileHelper(path, content);
 
             // Action.
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => ParseLocalMasterPlaylistHelper(
-                """
-                #EXTM3U
-                #EXT-X-STREAM-INF:BANDWIDTH=77483,CODECS="mp4a.40.2"
-                audio-only/playlist.m3u8
-                """));
+            var encoding = await ParseLocalMasterPlaylistHelper(FFmpegAudioOnlyEncodingFiles[0].Content);
 
             // Assert.
-            Assert.Contains("no stream with a video", exception.Message, StringComparison.Ordinal);
+            //the encoding of a content with the audio alone has no video variant: its stream is a variant with the
+            //audio alone, with the codecs that the master playlist declares
+            Assert.Empty(encoding.Variants);
+            Assert.True(encoding.IsAudioOnly);
+            var audioVariant = Assert.Single(encoding.AudioVariants);
+            Assert.Equal("mp4a.40.2", audioVariant.Codecs);
+
+            //its media file is listed by its parts, the initialization section too, and is of the variant once
+            Assert.Equal(
+                ["audio/playlist.m3u8", "audio/playlist.m4s"],
+                audioVariant.MediaFiles.Prepend(audioVariant.PlaylistFile).Select(GetRelativePathHelper));
+
+            //its playlist is the one of the audio rendition too, and is of the encoding once
+            Assert.Same(audioVariant.PlaylistFile, Assert.Single(encoding.Renditions).PlaylistFile);
+            Assert.Equal(["audio/playlist.m3u8"], encoding.PlaylistFiles.Select(GetRelativePathHelper));
+            Assert.Equal(["audio/playlist.m4s"], encoding.MediaFiles.Select(GetRelativePathHelper));
+            Assert.Equal(
+                FFmpegAudioOnlyEncodingFiles.Sum(f => (long)Encoding.UTF8.GetByteCount(f.Content)),
+                encoding.TotalByteSize);
+
+            //it lasts as its audio, to the millisecond
+            Assert.Equal(TimeSpan.FromMilliseconds(12_005), encoding.Duration);
         }
 
         [Fact]
